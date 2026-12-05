@@ -41,7 +41,10 @@
 //                   alone, before the shooting screen) has neither (4.1.32); AF-ON's TAKE_EXPOSE reply to TAKE_FOCUS's
 //                   TAKE_FCS_POST natively (4.1.32); the default session resolves to native (to stand-in with
 //                   --cpu3 stand-in), and --take stand-in's full shot on S-TAKERDY's route
-//   powerSession    the power lever's off and a power-on: TAKE_FUNC_CP's stop asks BC_EXEC command 1 (no completion in its
+//   powerSession    (E143, E146, E147) a power-on in movie mode: TAKE_FUNC's through start waits for the through frame
+//                   bit, S-THRREADY sets it, the start reaches the shooting screen and the lever's off powers off; the
+//                   mutant no-thrready stays on the power-on screen with no power-off (4.1.41). (E143) the power lever's
+//                   off and a power-on: TAKE_FUNC_CP's stop asks BC_EXEC command 1 (no completion in its
 //                   parameter; S-TAKEREQ replies alone), LENS_MAIN's camera-off saves the lens cache (S-LENSNAND) and
 //                   sends b1 ff; the power-on's start asks BC_EXEC with TAKE's completion; the mutant bc-completion-all
 //                   stops at the stop's 0xffffffff (4.1.32)
@@ -467,8 +470,51 @@ export async function powerSession() {
   const bad = [];
   let checks = 0;
   const ok = (cond, what) => { checks++; if (!cond) bad.push(what); };
-  let tag = '--take native power off and on';
+  let tag = '--take native power on in movie mode';
   let x = null;
+  // the power-on in movie mode (the dial's Movie; E147's still / movie switch at movie (level 2)), E143, E146 and E147
+  // (4.1.41): TAKE_FUNC's through start waits on TAKE_FUNC_CP's flag for the through frame bit, which S-THRREADY sets
+  // after the start's step; the start reaches the movie standby's shooting screen and the lever's off makes the
+  // application's power-off. Control: a Player opened with the mutant no-thrready on the positions that off left stays
+  // on the power-on screen and the lever's off makes no power-off
+  let left = null;
+  try {
+    x = await open();
+    const { pl, idle, dial } = x;
+    idle(1000);
+    if (MODEL === 'E147') pl.run_input({ type: 'switch', id: 'still_movie', value: 1 }); else dial('MOVIE');
+    pl.session.camapp.pump(); idle(1500);
+    pl.power('off');
+    left = pl.off_positions;
+    pl.control({ type: 'control', op: 'power', value: 1 });
+    pl.session.idle_slice(pl.session.lab.lab_time() + 1500e6);
+    const st = pl.session.status(), waits = pl.session.camapp.take.requests.filter((q) => q.name === 'through frame-path flag');
+    ok(st.gui_name === 'SS_COMMON/ID_ST_CA_REQ_DISP' && pl.session.get(44) === 1 && waits.length === 1 && waits[0].task === 'TAKE_FUNC' && /^S-THRREADY/.test(waits[0].answer),
+      `${tag}: the start reaches ${st.gui_name} (panel ${st.panel}) in movie mode (44: ${pl.session.get(44)}), TAKE_FUNC's through-frame wait answered by S-THRREADY: ${JSON.stringify(waits.map((q) => [q.task, q.answer]))}`);
+    let err = null;
+    try { pl.power('off'); } catch (e) { err = e.message; }
+    ok(err === null, `${tag}: the lever's off makes the application's power-off: ${String(err).slice(0, 200)}`);
+  } catch (e) { bad.push(`${tag}: ${e.message.slice(0, 800)}`); checks++; }
+  if (x?.pl.session) x.pl.close_session();
+  tag = 'the mutant no-thrready, a power-on in movie mode';
+  try {
+    const { loadImage, loadBlock, loadNand, createHash } = await import('../checks/lib/env.mjs');
+    const { Player } = await import('../src/lab/player.mjs');
+    const { PLAYER_PARSER } = await import('../scenarios/session_replay.mjs');
+    const env = { rom: loadImage(), resBlock: loadBlock(), nand: loadNand(), createHash, wallClock: () => performance.now() / 1000 };
+    const pl = new Player({ ...PLAYER_PARSER, no_browser: true, idle: 'off', a15: 'on', out: '<out>', no_wait_on_error: true, take: 'native', ...BODY_OPTS, x_mutant: 'no-thrready' }, env);
+    pl.off_positions = left;
+    pl.open_session();
+    pl.session.idle_slice(pl.session.lab.lab_time() + 1500e6);
+    const st = pl.session.status();
+    let err = null;
+    try { pl.power('off'); } catch (e) { err = e.message; }
+    ok(left !== null && st.gui_name === 'SS_COMMON/ID_ST_POWER_ON' && /H-POWER: the application called shutDown 0/.test(err ?? ''),
+      `${tag}: the start stays on ${st.gui_name}, the lever's off makes no power-off: ${String(err).slice(0, 200)}`);
+    if (pl.session) pl.close_session();
+  } catch (e) { bad.push(`${tag}: ${e.message.slice(0, 800)}`); checks++; }
+  tag = '--take native power off and on';
+  x = null;
   // (E146 and E147 start with the USB cable in, where under camapp 3 the lever's off makes no power-off, play.mjs
   // power_kept_on, and a start with no cable needs the sub-CPU's model, E143's alone: not run there, 4.1.34)
   if (!ON_LAB_MODEL) return { checks, bad };

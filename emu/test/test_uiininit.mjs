@@ -13,7 +13,7 @@
 //                    interface word 0x98e00004 cleared, the init's error log (none where H-ADINIT runs, E143 and
 //                    E146: test_adc.mjs; E147's A/D open's four 0x28001511, one per channel); and the same screen,
 //                    frame and lab time both ways at the start and after each of MENU, down, OK, MENU (the key
-//                    handling). The default with no cable: usb_idle out, the scan's reply PC13 high, the USB switch
+//                    handling; the lab times within one turn of each other native core, A-INTERLEAVE). The default with no cable: usb_idle out, the scan's reply PC13 high, the USB switch
 //                    0x0400 at its no-cable state in the producer group's image, nothing decoded at the start
 //   node emu/test/test_uiininit.mjs [units|session]
 const h8 = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
@@ -96,6 +96,10 @@ async function startAndKeys(mutant, usb, B) {
     factor: lab.sim.read(MODEL_INFO.uiin_init.wake[0], 2)[0], callbacks: lab.sim.read(B.callbacks, 1)[0], word4: lab.sim.u32(SCPU_WORD4), states: [],
     usb_idle: s.usb_idle, idle_codes: s.idle_codes ?? null,
     usb_bit: usbAt ? [(img[usbAt[0]] >> usbAt[1]) & 1, usbAt[4]] : null };
+  // A-INTERLEAVE: the lab time one turn of each other native core can add where a step ends between two turns (its
+  // quantum of instructions at the machine time's ns each); 0 with CPU 0 alone or under lab time
+  const cores = lab.sim.m.cores ?? null;
+  r.turn_ns = cores?.time ? cores.others.length * cores.quantum * cores.time.nsPerInsn : 0;
   pl.publish_status?.();
   r.states.push(at());
   if (!usb || usb === 'in') {
@@ -134,7 +138,14 @@ export async function uiinInitSession() {
   const errlog = JSON.stringify(Array.from({ length: B.adErrs }, () => ['0x28001511', h8(B.calls[2])]));
   ok(JSON.stringify(n.init?.errlog) === errlog && n.init?.scan?.reply === '04880000', `${MODEL}: the init's error log ${JSON.stringify(n.init?.errlog)} (want ${errlog}), scan ${JSON.stringify(n.init?.scan)}`);
   ok(n.states.every((x) => x.frame !== null), `${MODEL}: frames published: ${JSON.stringify(n.states)}`);
-  ok(JSON.stringify(n.states) === JSON.stringify(o.states), `${MODEL}: the start and ${KEYS.join(', ')}: ${JSON.stringify(n.states)} natively, ${JSON.stringify(o.states)} without`);
+  // (the screens and frames the same; the lab times the same but where a step ends between the other cores' turns:
+  // the init's instructions run natively where the stand-ins run none, so CPU 0's quantum count has another phase
+  // after it, and with CPUs 2 and 3 native a step can end one turn of each later or earlier. X, E146 under its
+  // defaults since 2026-12-05 (TAKE's native route): MENU's step, at the through stop's camera driver request 5, and
+  // DOWN's release each ended 7952 ns later natively, cores 2 and 3 one turn more each (1988 instructions); equal
+  // with --time lab or CPU 3 stood in; docs/hle-gaps/4.1.md 4.1.41)
+  const near = (a, b) => a.length === b.length && a.every((x, k) => x.gui === b[k].gui && x.frame === b[k].frame && Math.abs(x.ns - b[k].ns) <= Math.max(n.turn_ns, o.turn_ns));
+  ok(near(n.states, o.states), `${MODEL}: the start and ${KEYS.join(', ')} (lab times within ${n.turn_ns} ns, the other cores' turns): ${JSON.stringify(n.states)} natively, ${JSON.stringify(o.states)} without`);
   ok(new Set(n.states.map((x) => x.gui)).size > 1, `${MODEL}: the keys change the screen: ${n.states.map((x) => x.gui).join(' ')}`);
   // the default: no cable. The scan's reply has bit 0 (PC13) set, the producer group's image holds the USB switch at
   // its no-cable state (the bit at the other level than its polarity, play.mjs IDLE_SWITCH_STATES), with the cable in

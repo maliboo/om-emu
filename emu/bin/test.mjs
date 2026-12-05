@@ -479,8 +479,9 @@ if (take("the release route, rounds 2 and 4")) {
 // default lever: two full shots with TAKE_MAIN's own take-ready (the AF's end by S-FCSRESULT) and stop, S-TAKEAE for
 // TAKE_EXPOSE's frame-bound work and S-TAKEPIC's capture before TAKE_MAIN; the through start at the menu's close and the
 // return from playback (S-FCSREQ, S-TAKECAM's through end, H-TAKEMOV) and a shot after each; REC at Movie started and
-// stopped by TAKE natively, after the power-on and after the menu's close (S-THRREADY at the dial's change); the power
-// lever's off and a power-on (TAKE_FUNC_CP's stop: BC_EXEC command 1, the lens's camera-off; the mutant
+// stopped by TAKE natively, after the power-on and after the menu's close (S-THRREADY at the dial's change); a power-on
+// in movie mode (S-THRREADY at TAKE_FUNC's through start, the mutant no-thrready; on E146 and E147 too, 4.1.41); the
+// power lever's off and a power-on (TAKE_FUNC_CP's stop: BC_EXEC command 1, the lens's camera-off; the mutant
 // bc-completion-all); the controls (the mutants no-fcsresult, no-takeae, no-fcsreq, no-throughend, no-thrready,
 // no-exposeshoot against the start's events, and --take stand-in's S-TAKERDY route); E146 and E147 each in a process of
 // its own under control camapp 3 with CPUs 2 and 3 native, at their lever's SW_2 (docs/hle-gaps/4.1.md 4.1.34), S2 on

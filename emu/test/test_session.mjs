@@ -357,18 +357,25 @@ async function e147({ ok }, { T, newCard, step, sameFile, hello }) {
   // the same lab time divided into other waits ends in the same state: the waits go in the idle player's slices
   // (WAIT_SLICE_MS), so the application's start-up does not wait for a step's end (control, one WAIT input per wait:
   // 'wait:2000' ended at 4.755 s on the power-on screen with no frame, 'wait:1500 wait:500' at 4.757 s on the shooting
-  // screen, X 2026-11-14); and each wait ends within one slice of its lab time, the slices running toward its end
-  // (control, slices of a fixed 50 ms: E147's wait:1500 on the shooting screen after S1 took 1500 ms plus the slices'
-  // overruns, E143's 1634.8 ms, X 2026-11-14)
+  // screen, X 2026-11-14); and each wait ends within one slice of its lab time and the last input's rests, the slices
+  // running toward its end (control, slices of a fixed 50 ms: E147's wait:1500 on the shooting screen after S1 took
+  // 1500 ms plus the slices' overruns, E143's 1634.8 ms, X 2026-11-14). The last slice's own overrun is the input's end
+  // past its lab time:
+  // K-DISPVSYNC's rest through the DISPLAY task's vsync waits and the Player's frame at the TFT's boundary, up to three
+  // frames of 16.7 ms (LAST_INPUT_MS). On TAKE's native route (E143's default, E146's and E147's since 2026-12-05) the
+  // DISPLAY task draws every 50 ms (cmd 16) with S1 held; E147's last slice of 49 ms there ended 51.55 ms past the
+  // wait's end (a 31.9 ms rest and a 16.6 ms frame: X, docs/hle-gaps/4.1.md 4.1.41); on the stand-in route it drew
+  // every 200 ms (cmd 17) and the rest seldom fell at a slice's end
+  const LAST_INPUT_MS = 3 * 16.7;
   const end = (r) => { const x = r.steps.at(-1) ?? {}; return JSON.stringify([x.gui, x.frame !== null]); };
   const took = (r, i) => (r.steps[i].lab_ns - r.steps[i - 1].lab_ns) / 1e6;
-  const within = (r, i, ms) => took(r, i) >= ms && took(r, i) < ms + WAIT_SLICE_MS;
+  const within = (r, i, ms) => took(r, i) >= ms && took(r, i) < ms + WAIT_SLICE_MS + LAST_INPUT_MS;
   const w1 = cli(['--model', 'E147', 'wait:2000']), w2 = cli(['--model', 'E147', 'wait:1500', 'wait:500']);
   ok(w1.rc === 0 && w2.rc === 0 && end(w1) === end(w2) && w1.steps.at(-1)?.frame !== null && w1.steps.at(-1)?.gui !== 'SS_COMMON/ID_ST_POWER_ON'
     && within(w1, 1, 2000) && within(w2, 1, 1500) && within(w2, 2, 500),
     `E147 a wait divided otherwise: ${end(w1)} and ${end(w2)}, ${took(w1, 1)} ms; ${took(w2, 1)} + ${took(w2, 2)} ms | ${w1.last} | ${w2.last}`);
   const w3 = cli(['--model', 'E147', 'wait:1500', 's1', 'wait:1500']);
-  ok(w3.rc === 0 && w3.steps[3]?.gui === 'SS_COMMON/ID_ST_CA_REQ_DISP' && within(w3, 3, 1500), `E147 wait:1500 on the shooting screen within one slice of 1500 ms: ${took(w3, 3)} ms | ${w3.last}`);
+  ok(w3.rc === 0 && w3.steps[3]?.gui === 'SS_COMMON/ID_ST_CA_REQ_DISP' && within(w3, 3, 1500), `E147 wait:1500 on the shooting screen within one slice and the last input's rests of 1500 ms: ${took(w3, 3)} ms | ${w3.last}`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
