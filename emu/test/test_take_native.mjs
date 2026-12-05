@@ -129,11 +129,12 @@ async function open(extra = {}, still = false) {
   return { pl, s, lab, ca, take, idle, shot, press, dial, seq, state };
 }
 const has = (rq, f) => rq.findIndex(f);
-// E146 and E147 start at the lever's API_LEVER_SW_2 (src/lab/play.mjs idle_images: a ported model's lever keeps bit 0),
-// MF under control camapp 3: RELEASE_READY_START calls TAKE_MAIN's relays at once (4.1.8), so S-FCSRESULT finds none
-// armed and no 781 comes, and TAKE_EXPOSE's 0x500 is a post that it answers itself on TAKE_POST, asking EXP nothing (X,
-// 4.1.34); E143's default lever is SW_1 (S-AF)
-const SW1 = ON_LAB_MODEL;
+// The sessions start at the lever's API_LEVER_SW_1 (S-AF), E146 and E147 too since 2026-12-05 (src/lab/play.mjs
+// idle_images, E143_FAMILY; docs/hle-gaps/4.1.md 4.1.38). Until then the bodies kept the lever's bit 0, SW_2, MF under
+// control camapp 3: RELEASE_READY_START called TAKE_MAIN's relays at once (4.1.8), so S-FCSRESULT found none armed and
+// no 781 came, and TAKE_EXPOSE's 0x500 was a post that it answered itself on TAKE_POST, asking EXP nothing (X, 4.1.34);
+// SW1 false keeps those checks for a body that starts there
+const SW1 = true;
 const S1_AF = SW1 ? ['101:826', '102:781', '102:794'] : ['101:826', '102:794'];
 const S2 = ['103:824', '106:791', '106:790', '109:786'];
 // S2 on TAKE_MAIN's still states (4.1.33): 792, the capture's 1169 and 789, then 791, 790 and 786
@@ -602,7 +603,7 @@ export async function nativeControl() {
     { take: 'native', native: true, iso: null, focal: 12, events: [false, false] });
   // AF-ON (4.1.32): TAKE_FUNC 42, TAKE_FOCUS 0x100, its post to TAKE_EXPOSE 0xb00 naming TAKE_FCS_POST, whose reply
   // goes there natively (before, the probe stopped at it: not a queue it knew)
-  // (E146 and E147: AF-ON makes no TAKE request at their lever, X; not read why)
+  // (E146 and E147 at their old lever SW_2 made no TAKE request at AF-ON, X; at SW_1 since 4.1.38 they do as E143)
   tag = 'AF-ON';
   if (SW1) {
     let x = null;

@@ -21,7 +21,10 @@
 //                    window holds the shot before's 0x03010005 and 0x03010006 twice, then its own 0x03010002, the
 //                    first window 0x03010002 alone; over the session, a WAIT:1000 after the last shot, the four
 //                    events a shot in order; the control's waiting event (the fourth shot's last) lands in the fifth
-//                    shot's window
+//                    shot's window. Within a window 0x03010005 follows the application's REC_EXEC_MAIN 19, the two
+//                    0x03010006 S-TAKEFREE's 0x040800f0 before S-MODACK's reply to its 16, and 0x03010002 TAKE_MAIN's
+//                    take-ready event 0x04080032: E146 and E147 hold E143's order with CPUs 2 and 3 native since
+//                    4.1.38 (the Fn lever at SW_1, S-AF, and the pump's answers in their requests' order; X)
 //   The addresses per body: SERV (E146's and E147's are E143's code instruction for instruction, D; src/fw/models.mjs
 //   serv_main there)
 //   node emu/test/test_servmain.mjs [--session] [--control] [--shots N]

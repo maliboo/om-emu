@@ -190,7 +190,8 @@
 // in the body's queue run (QID, bind_queues; one higher from TAKE_FUNC on), TAKE_FOCUS's relay offsets by the relays'
 // own instructions (relay_offsets: +96 / +104 on E146), CA53_POWER_MNG_REQ's id where TAKE_POWER_MANAGER loads it
 // (ca53_queue: 0x1017 on E146), the hot shoe's channel where STB's init stores it (shoe.mjs: 10 on E147). The route
-// needs CPUs 2 and 3 native there (src/lab/play.mjs E143_FAMILY) and runs at the bodies' lever, API_LEVER_SW_2
+// needs CPUs 2 and 3 native there (src/lab/play.mjs E143_FAMILY) and runs at the lever's API_LEVER_SW_1, E143's (the
+// bodies' idle lever since 4.1.38; API_LEVER_SW_2, MF, until then)
 import { FirmwareError, where, disasm, runtime } from './hle.mjs';
 import { A, ON_LAB_MODEL, fact } from '../fw/model.mjs';
 import { queueIds } from '../fw/facts.mjs';
@@ -332,6 +333,16 @@ const STILL = {
 };
 const CAM_REQUESTS = { 148: 'TAKE_FUNC_CP command 0, 0x502cd948', 6: 'TAKE_FUNC_CP command 0, 0x502cda61', 5: 'TAKE_FUNC_CP command 25, 0x506d99db' };
 const LIMIT = 2000000;
+// The answers due after the step, S-TAKEREQ's (TakeProbe.pending) and S-MODACK's (CamApp.acks): each entry is stamped
+// with its place in one sequence when it is queued, so that the pump (camapp.mjs pump) answers the two queues in the
+// order their requests came, as two modules each answering its own request in turn would, and not every S-TAKEREQ
+// answer of a chain before an S-MODACK reply that was due first (docs/hle-gaps/4.1.md 4.1.38)
+let ANSWER_SEQ = 0;
+export function answerQueue() {
+  const q = [];
+  q.push = (...items) => { for (const x of items) x.seq ??= ++ANSWER_SEQ; return Array.prototype.push.apply(q, items); };
+  return q;
+}
 // Round 2 (H-TAKEMAIN, S-THRTAKEOVER; the header's round-2 paragraph). TAKE_MAIN's loop (0x503996c3) waits on its flag
 // and takes, by the bits, its internal mailbox (bit 1, 0x502ce7c8), TAKE_EXEC (bit 2, 16 bytes) and TAKE_POST (bit 4,
 // 12 bytes), each through its state's command table (0x605bfbc8, 20 bytes a state; its state the u16 0x62a3f018)
@@ -384,7 +395,7 @@ export class TakeProbe {
     // 'out', task, queue (null for a driver call), name, command, parameter, token, sync, from, via, answer} for each
     // request it makes
     this.requests = [];
-    this.pending = [];         // the answers due after the step: {what, run}
+    this.pending = answerQueue();   // the answers due after the step: {what, run, seq}
     this.log = [];             // [kind, detail]
     this.tids = null;
     this.callers = new Map();  // helper entry -> its caller's return address (the last call)

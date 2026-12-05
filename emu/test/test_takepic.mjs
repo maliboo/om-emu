@@ -42,7 +42,7 @@
 //                  post and time nothing on the route, S-RELSEQ's S1 and S2 off it as before, a movie on the route
 //                  stops the session; S-AFRESULT's and S-TAKEFREE's facts on E146 and E147 equal E143's values
 //   takePicBodySession (E146, E147: OM_EMU_MODEL) one S-TAKEPIC session, by the counters and the phase query alone
-//                  (the E143 watch addresses above are not ported): S1 in the session's MF to phase 103 with no AF
+//                  (the E143 watch addresses above are not ported): S1 in MF (the Fn lever to SW_2) to phase 103 with no AF
 //                  result and no focus callback; S2 answered and S-TAKECMPL's event posted on the body's own reads,
 //                  the sequence in phase 109 with no S-RELSEQ post and its own END_EXPOSE, one picture, S-TAKEFREE's
 //                  event; after the releases STANDBY (101) with its own END_SHOOTING_PICTURE and
@@ -62,8 +62,10 @@
 //                  shot 2 with no free; two pictures; no TAKE error log
 //   takePicBodyHalfAf (E146, E147: OM_EMU_MODEL; docs/hle-gaps/4.1.md 4.1.24) S1 off S-TAKEPIC's route, control camapp
 //                  3 with S-TAKEPIC off, where S-RELSEQ posts S1's focus callbacks by HALF_AF with the body's own ids
-//                  (src/fw/ports.mjs FACTS half_af) where the sequence posted none: in the session's MF (the property
-//                  reads 1) the sequence posts no START_FOCUS and S-RELSEQ neither START_FOCUS nor END_FOCUS, S1 taken
+//                  (src/fw/ports.mjs FACTS half_af) where the sequence posted none: the session starts in S-AF (the
+//                  property reads 0, the lever's SW_1, docs/hle-gaps/4.1.md 4.1.38); in MF, the Fn lever to SW_2
+//                  (the property reads 1), the sequence posts no START_FOCUS and S-RELSEQ neither START_FOCUS nor
+//                  END_FOCUS, S1 taken
 //                  as no AF (no AF OSD); after MODE_FOCUS 0 through the settings' setter (the property reads 0, the
 //                  body's MODE_HALF_RELEASE_AF_SAF 1) the sequence posts START_FOCUS and S-RELSEQ END_FOCUS, as
 //                  E143's control in takePicSession
@@ -388,11 +390,16 @@ export async function takePicBodySession() {
     lab.observe(FACTS[MODEL].take_shot.free, (l, r) => frees.push(r.d0 & 0xFFFF), 'test shot free');
     idle(2000);
     tap('menu'); tap('menu');
+    // MF by the Fn lever to API_LEVER_SW_2 (input 0; MODE_AF_CHANGE 1, the property 25 then reads 1): the bodies start
+    // at the lever's SW_1 in S-AF since 2026-12-05 (src/lab/play.mjs idle_images, docs/hle-gaps/4.1.md 4.1.38), where
+    // until then their idle image's SW_2 started them in MF
+    const MM = await import('../src/lab/menu.mjs');
+    s.switch_input('lever', 0); ca.pump(); idle(1000);
     const s1n = ca.native_cbs.length;
     key('s1', 'down'); idle(600);
     ok(ca.takepic_on === true && phase() === 103 && ca.takerdy_events === 1, `${MODEL}: S-TAKEPIC on (${ca.takepic_on}); S1 to phase ${phase()} on S-TAKERDY's event (${ca.takerdy_events})`);
-    // the session starts in MF on these bodies (the focus-mode property reads 1, X): the sequence asks no AF, posts
-    // neither START_FOCUS nor END_FOCUS, and S-AFRESULT publishes nothing (4.1.21); S-RELSEQ, retired, nothing
+    // in MF (the focus-mode property reads 1, X): the sequence asks no AF, posts neither START_FOCUS nor END_FOCUS, and
+    // S-AFRESULT publishes nothing (4.1.21); S-RELSEQ, retired, nothing
     const s1cbs = ca.native_cbs.slice(s1n).map(([id]) => id);
     ok(ca.afresult_events === 0 && !s1cbs.includes(CBS.START_FOCUS) && !s1cbs.includes(CBS.END_FOCUS) && relseq.length === 0,
       `${MODEL}: S1 in MF: S-AFRESULT's events ${ca.afresult_events} (want 0); the sequence's S1 callbacks ${JSON.stringify(s1cbs)} (no START_FOCUS ${CBS.START_FOCUS} or END_FOCUS ${CBS.END_FOCUS}), S-RELSEQ's ${JSON.stringify(relseq)} (want none)`);
@@ -409,7 +416,6 @@ export async function takePicBodySession() {
     // S-AF (MODE_FOCUS 0 through the settings' own setter, E143's id; X: the property then reads 0): S-AFRESULT's
     // AF result by the body's own codes, and the sequence posts START_FOCUS and END_FOCUS(0) itself (4.1.21);
     // S-TAKEFREE: the application frees the shot natively at this S1, and the second full shot runs the same
-    const MM = await import('../src/lab/menu.mjs');
     lab.call(MM.API_SET, { d0: 25, d1: 0 }, null, null, 50000000);
     s.settle('test S-AF');
     idle(500);
@@ -474,8 +480,12 @@ export async function takePicBodyHalfAf() {
     };
     idle(2000);
     tap('menu'); tap('menu');
-    ok(ca.takepic_on !== true && !ca.relseq_retired() && focus() === 1,
-      `${MODEL}: control camapp 3 off S-TAKEPIC's route (${ca.takepic_on}), the session starts in MF (the property ${ids.prop} reads ${focus()}, want 1)`);
+    // the session starts in S-AF at the Fn lever's SW_1 (docs/hle-gaps/4.1.md 4.1.38; MF at SW_2 until then): MF by the
+    // lever to API_LEVER_SW_2 (input 0; the property then reads 1, X)
+    const f0 = focus();
+    s.switch_input('lever', 0); ca.pump(); idle(1000);
+    ok(ca.takepic_on !== true && !ca.relseq_retired() && f0 === 0 && focus() === 1,
+      `${MODEL}: control camapp 3 off S-TAKEPIC's route (${ca.takepic_on}), the session starts in S-AF (the property ${ids.prop} reads ${f0}, want 0) and the lever's SW_2 makes it MF, 1 (${focus()})`);
     const mf = s1();
     ok(mf.native === 0 && mf.down.length === 0 && mf.af === false && mf.uploads.length === 0,
       `${MODEL}: S1 in MF: the sequence's START_FOCUS ${mf.native} (want 0), S-RELSEQ's focus callbacks ${JSON.stringify(mf.down)} (want none), S1's AF ${mf.af}, AF OSD uploads ${JSON.stringify(mf.uploads)}`);

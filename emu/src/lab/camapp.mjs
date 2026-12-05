@@ -191,7 +191,7 @@ import { HlsMedia, MEDIA_NO_MOUNT, MEDIA_NOT_PRESENT, MEDIA_OK } from './media.m
 import { SubjectFrames } from './subject.mjs';
 import { MdetDl } from './mdet.mjs';
 import { ShutterSound } from './shuttersnd.mjs';
-import { TakeProbe, THR_TAKEOVER } from './take.mjs';
+import { TakeProbe, THR_TAKEOVER, answerQueue } from './take.mjs';
 import { dispsyncFacts, observeDispsync, releaseDispsync } from './dispsync.mjs';
 import { PlayModule } from './playmod.mjs';
 import { A, MODEL, ON_LAB_MODEL, MODEL_INFO, IMAGE_BASE, knob, fact, isUnmapped } from '../fw/model.mjs';
@@ -1041,7 +1041,7 @@ export const CAMAPP_STAND_INS = {
 export class CamApp {
   constructor(session) {
     this.s = session;
-    this.acks = [];            // module requests waiting for their reply
+    this.acks = answerQueue(); // module requests waiting for their reply (stamped: take.mjs answerQueue)
     this.delivered = 0;        // the replies and timed posts delivered so far (pump, tick): tick's H-CHAINREST runs after some
     this.modpost_taken = 0;    // S-MODPOST: the posts taken so far (the player lists the stand-in once one was),
     this.modpost_left = new Map();  // queue -> [{what, from, task, step}] of the direct posts left in it
@@ -1977,7 +1977,8 @@ export class CamApp {
     const s = this.s, lab = s.lab, dq = lab.dispq_deliver ?? [];
     for (let n = 0, m = 0, k = 0, d = 0, t = 0; dq.length || this.acks.length || this.play_pending.length || this.dispsync.size || this.take?.pending.length;) {
       this.delivered += 1;
-      if (this.take?.pending.length) {                                             // S-TAKEREQ's replies (take.mjs)
+      // S-TAKEREQ's replies (take.mjs), but not ahead of an S-MODACK reply queued before them (answerQueue)
+      if (this.take?.pending.length && !(this.acks.length && this.acks[0].seq < this.take.pending[0].seq)) {
         if (++t > 200) throw new FirmwareError(`S-TAKEREQ: more than 200 replies in one step (${this.take.pending.length} pending)`);
         this.take.deliver();
         continue;

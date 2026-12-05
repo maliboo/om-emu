@@ -625,8 +625,11 @@ export function mode_start() {
 // default is 0, the S-AF bank (MODE_FOCUS_STILL 0; SW_2's bank MODE_FOCUS_AF_CHANGE_STILL is 2, MF, X). Until
 // 2026-11-11 the idle image left the bit 0 with every other switch bit, the state of every lab before M10 and no
 // decision about the lever: SW_2, where a camera with that store starts in MF (X: control camapp 3 did) while the
-// default session showed S-AF (the gate's refusal, not the lever) and ran an AF at S1. A ported model's lever keeps
-// bit 0: what its start makes of the lever is not read.
+// default session showed S-AF (the gate's refusal, not the lever) and ran an AF at S1. E146 and E147 start at SW_1 too
+// since 2026-12-05 (E143_FAMILY; docs/hle-gaps/4.1.md 4.1.38): their tables hold the lever at E143's place and
+// polarity (group 0, byte 0, bit 1, X), and at bit 0 their starts under control camapp 3 wrote 535 = 1 and the AF
+// library's "focus" field 1, so S1 ran no AF and TAKE_EXPOSE's 0x400 asked EXP nothing (X). Another ported model's
+// lever keeps bit 0: what its start makes of the lever is not read.
 // The TAKE probe's sessions (--take probe; --take native's too until 4.1.29, where S-FCSRESULT answers the AF at SW_1
 // and they keep the default lever) start at API_LEVER_SW_2 instead, the lever every result of the probe was
 // measured at before its position was known to matter (docs/hle-gaps/4.1.md 4.1.10, docs/hle-gaps/4.2.md 4.2.3, docs/hle-gaps/4.2.md 4.2.5): MF under control
@@ -666,7 +669,7 @@ export function idle_images() {
   for (const [g, b, bit, pol] of TYPE2_KEYS) set_bit(imgs[g], b, bit, 1 - pol);
   for (const [g, b, bit] of CODE0_KEYS) set_bit(imgs[g], b, bit, 1);
   set_bit(imgs[MONITOR_OPEN[0]], MONITOR_OPEN[1], MONITOR_OPEN[2], 1);
-  if (ON_LAB_MODEL) set_lever(imgs, LEVER_IDLE_STATE);
+  if (E143_FAMILY.includes(MODEL) && BY_ID.get('lever').uiin) set_lever(imgs, LEVER_IDLE_STATE);
   imgs[MODE_DIAL.group].set(mode_image(mode_start()));
   for (const [g, b, bit, pol] of POSITION_SWITCHES) set_bit(imgs[g], b, bit, pol);
   for (const [g, b, bit, level] of STATE_SWITCHES) set_bit(imgs[g], b, bit, level);
