@@ -1339,9 +1339,8 @@ export class PlaySession extends N.NavSession {
     // auto, the default, is on for E143, and on E146 and E147 where CPU 2 runs natively: there the GUI's post to CPU
     // 2 at a screen with the audio level (the movie switch, the dial's Movie, the Super Control Panel) waits for
     // AUD_LEVEL_MONITOR's reply, a CPU 2 task AUD_MAIN starts (docs/hle-gaps/4.1.md 4.1.35), as on E143 with --audio off
-    // (X); with CPU 2 stood in S-CPU2 answers it, and the bodies' audio stays off by default (their start with it:
-    // AUD_WAKEUP's power-on list on core 2 holds the bring-up 257 ms of lab time, X, which moves what their sessions
-    // meet after the start, 4.1.35)
+    // (X); with CPU 2 stood in S-CPU2 answers it, and the bodies' audio stays off by default (with it AUD_WAKEUP's
+    // power-on list on core 2 holds the bring-up 257 ms of lab time, X, before the lens's start: 4.1.37)
     const audio = opts.audio ?? 'auto';
     if (!['off', 'on', 'auto'].includes(audio)) throw new ValueError(`audio ${show(audio)}: off, on or auto`);
     if (audio === 'on' && !MODEL_INFO.audio) throw new ValueError(`--audio on: ${MODEL} has no audio hardware in the lab (src/fw/models.mjs audio)`);
@@ -1719,11 +1718,19 @@ export class PlaySession extends N.NavSession {
     if (fact('power.task', null) != null) this.power_task_bring_up();     // (null or undefined: no power task)
     if (this.resnand_runs()) this.resnand_bring_up();      // USTART_L's loader, before its lens data cache load
     const resnandSkipped = MODEL_INFO.res_nand && !this.resnand ? 'H-RESINIT not run: the host gives no env.nand, the resource tables stay 0' : null;
+    // H-AUDSTART before the lens's start (lens.mjs: its inits, then H-LENSON and lab time until the lens is ready):
+    // the boot starts AUD_MAIN in USTART3 (0x501e950b), and the lens's camera-on is TAKE_FUNC_CP's request to
+    // LENS_EXEC (0x502cd9f2), which the application's start asks for (TAKE_FUNC command 0; docs/hle-gaps/4.1.md
+    // 4.1.4), so the lens's state poll (every 100 ms from its start) keeps one phase against the application's start
+    // with the audio hardware and without. With --cpu2 native AUD_WAKEUP's power-on list holds this bring-up 257 ms
+    // of lab time (audiohw.mjs); run after the lens's start (until 2026-12-05) that moved the poll's phase against the
+    // application, and on E146 and E147 the lens's zoom event 0x04060051 (S-EXPOSE's zoom, read at the next poll) fell
+    // inside the start's step, which then ended past the date prompt (docs/hle-gaps/4.1.md 4.1.37)
+    if (this.audio_on) { this.audio_hw = new AudioHw(this); this.audio_hw.bring_up(); }
     if (this.lens) this.lens.bring_up();
     // H-PWRLATER (opt-in): the power manager's later inits once the deferred calls' handlers are attached (H-DPCINIT,
     // with the native lens in its bring-up just above), as the boot runs them after the lens init (power.mjs)
     if (this.power_manager && (o.power_later ?? envVar(this.env, 'power_later', 'OM_POWER_LATER')) === 'on') this.power_manager.later = laterInits(this, this.power_manager.tid);
-    if (this.audio_on) { this.audio_hw = new AudioHw(this); this.audio_hw.bring_up(); }
     this.end('play-bring-up', 'bring-up', [], [], { idle_codes: this.idle_codes.map(h8), ...(this.uiin_init && { uiin_init: this.uiin_init }), ...(this.storage && { storage: { ...this.storage.status(), log: this.storage.take_log() } }),
       ...(this.resnand && { resnand: { ...this.resnand.status(), log: this.resnand.take_log() } }), ...(resnandSkipped && { resnand: { skipped: resnandSkipped } }),
       ...(this.lens && { lens: { ...this.lens.status(), log: this.lens.take_log() } }),

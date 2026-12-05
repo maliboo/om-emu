@@ -580,15 +580,23 @@ export async function nativeControl() {
   // change the lens driver publishes (0x04060051) and the application takes as 0x01020001, then its GUI timer's
   // 0x03000059 (the stand-in route's start events, test_c3keys.mjs's touch at 0.6 s). The mutant keeps the start's
   // call alone: no plan, the lens at 12 mm, neither event
+  // (the lookups are watched from the application's start: the lens's poll comes about 100 ms after the bring-up, so
+  // 0x01020001 can fall inside the open's step, as it does on E146 with the audio hardware before the lens's start,
+  // docs/hle-gaps/4.1.md 4.1.37; a watch set after the open missed it there)
   const startEvents = async (extra, tag, want) => {
     let x = null;
-    try {
-      x = await open(extra);
-      const { runtime } = await import('../src/lab/hle.mjs');
-      const { s, lab, ca, idle } = x, events = [];
-      const f = (l, r) => events.push(r.d0 >>> 0);
+    const { runtime } = await import('../src/lab/hle.mjs');
+    const { CamApp } = await import('../src/lab/camapp.mjs');
+    const events = [], start0 = CamApp.prototype.start;
+    CamApp.prototype.start = function () {
+      const lab = this.s.lab, f = (l, r) => events.push(r.d0 >>> 0);
       if (lab.hooks.has(runtime(APP_LOOKUP))) lab.wrap(APP_LOOKUP, (prev) => (hh, r) => { f(lab, r); return prev(hh, r); });
       else lab.observe(APP_LOOKUP, f, 'test: the application\'s event lookup');
+      return start0.call(this);
+    };
+    try {
+      try { x = await open(extra); } finally { CamApp.prototype.start = start0; }
+      const { s, lab, ca, idle } = x;
       idle(700);
       const plan0 = ca.plan;
       const got = { take: s.opts.take, native: !!(ca.take?.native_route && ca.take_native && !ca.takerdy_on), iso: plan0?.iso ?? null,

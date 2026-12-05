@@ -115,16 +115,29 @@ async function runner(t) {
     return r;
   };
   const waits = (x) => x.task && x.task.tid === tid && x.task.state === TTS_WAI && x.task.waiting && x.task.receives === x.task.taken + 1;
-  return { run, both, waits, D: { ...D, MODEL } };
+  // past the start's date prompt: the prompt gives way to the shooting screen (panel 10) at the application's take of
+  // the native lens's state event 0x04060051 (S-EXPOSE's zoom, read at the lens's next 100 ms poll; docs/hle-gaps/4.1.md
+  // 4.1.32, 4.1.37), which comes about 100 ms after the bring-up's end. Its lab time differs between the two modes even
+  // on lab time (the poll's completion is taken at the next idle point: X, E143 3095.55 ms with the task, 3155.58 with
+  // the lab's runs), so a frame or an input right after the open met it on one side in one mode and on the other in
+  // the other. A scenario that starts at the start's screen waits for it in 50 ms slices (at most 1 s), as the idle
+  // player would
+  const pastPrompt = (s, each = () => {}) => {
+    const lab = s.lab, to = lab.lab_time() + 1000e6;
+    while (lab.panels.at(-1)?.[1] !== 10 && lab.lab_time() < to) { s.idle_slice(Math.min(to, lab.lab_time() + 50e6)); each(); }
+    return lab.panels.at(-1)?.[1] === 10;
+  };
+  return { run, both, waits, pastPrompt, D: { ...D, MODEL } };
 }
 // (a) the default session
-function sessionA(t, { both, waits }) {
+function sessionA(t, { both, waits, pastPrompt }) {
   const { ok } = t;
   {
     const tag = 'start, S1, S2, PLAY, MENU';
     const r = both(tag, {}, null, ({ s, input, idle, frame, press }) => {
       const frames = [], gui = [];
       const mark = (k) => { frames.push([k, frame()]); gui.push([k, s.status().gui]); };
+      if (!pastPrompt(s, () => s.frame())) throw new Error('the start\'s date prompt did not give way to the shooting screen within 1 s');
       mark('start');
       input({ type: 'key', id: 's1', action: 'down' }); idle(1200); mark('S1');
       input({ type: 'key', id: 's2', action: 'down' }); idle(300); input({ type: 'key', id: 's2', action: 'up' }); input({ type: 'key', id: 's1', action: 'up' }); idle(5000); mark('shot');
@@ -147,11 +160,12 @@ function sessionA(t, { both, waits }) {
   }
 }
 // (d) --hdmi on: the plug under camapp 1 (S-OUTDEV opens the HDMI device through DISPLAY cmd 45)
-function sessionD(t, { both, waits, D }) {
+function sessionD(t, { both, waits, pastPrompt, D }) {
   const { ok } = t;
   const tag = '--hdmi on, the plug';
   const r = both(tag, { hdmi: 'on' }, null, ({ pl, s, lab, frame }) => {
     // the TFT's frame before the plug (after it the composite refuses the panel's channel in both modes, X)
+    if (!pastPrompt(s, () => s.frame())) throw new Error('the start\'s date prompt did not give way to the shooting screen within 1 s');
     const f0 = frame();
     pl.run_input({ type: 'hdmi', action: 'plug' });
     const to = lab.lab_time() + 1000e6;
@@ -170,13 +184,19 @@ function sessionD(t, { both, waits, D }) {
 // (e) control camapp 3 with --hdmi on: the plug, channel 0's GUI, the unplug back to the TFT. With the task the HDMI
 // open runs on the DISPLAY task at IM 7 and its SCDC write's poll ends at its first read (A-HDMIDDCW, src/dev/hdmi.mjs;
 // docs/hle-gaps/4.1.md 4.1.22), where until 2026-12-03 K-DISPTASK refused it
-function sessionE(t, { both, waits, D }) {
+function sessionE(t, { both, waits, pastPrompt, D }) {
   const { ok } = t;
   const tag = 'control camapp 3 with --hdmi on, the plug and the unplug';
   const digest = (px) => createHash('sha256').update(Uint32Array.from(px)).digest('hex').slice(0, 16);
   const c3 = (pl) => { pl.camapp_components = true; pl.camapp_native_tra = true; };
   const r = both(tag, { hdmi: 'on' }, c3, ({ pl, s, lab }) => {
     const rest = (ms) => { const to = lab.lab_time() + ms * 1e6; while (lab.lab_time() < to) s.idle_slice(Math.min(to, lab.lab_time() + 50e6)); };
+    // past the prompt and the 500 ms after it (the GUI's 0x03000059 that follows the lens's state event, 4.1.32): a
+    // plug sooner after the prompt's end left a GUI state of its own (X, E143 control camapp 3: a marker in the box
+    // at x 29..33, y 199..311 of channel 0 grey with the task, whose open ended on panel 10 at the plug, green with
+    // the lab's runs, 57 ms after it, the whole 3 s after the plug), so both modes plug on the shooting screen at rest
+    if (!pastPrompt(s)) throw new Error('the start\'s date prompt did not give way to the shooting screen within 1 s');
+    rest(600);
     const e0 = lab.kernel.errors.length;
     pl.run_input({ type: 'hdmi', action: 'plug' });
     rest(2000);

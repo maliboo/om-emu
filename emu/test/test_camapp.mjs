@@ -425,12 +425,18 @@ export async function traRoutingSession() {
       const states = Object.fromEntries(ca.boot_objects().map(([[name], o]) => [name, lab.sim.u32(o + 256)]));
       ok(st.components === true && st.native_tra === true && !used.includes('S-BOOTDONE') && !used.includes('S-TRAACK') && states.Cab_CameraBase === 13 && states.CtgStl_StillImageShooting === 11,
         `${tag}: the camera base and the still category booted by the firmware's own 415 and 420: ${JSON.stringify(states)}, stand-ins ${used.filter((x) => /BOOTDONE|TRAACK/.test(x))}`);
-      const start = taken(), ids = [...new Set(start.map(([id]) => id))];
-      ok(JSON.stringify(ids) === JSON.stringify(START_TRAS), `${tag}: the start's transactions handed to the exec in order: ${ids}`);
+      // the start's own transactions end where the shooting screen's getHistogramData (944) begins: the histogram runs
+      // from panel 10 on, which the start's date prompt gives way to at the native lens's state event (S-EXPOSE's
+      // zoom read at the lens's next poll; docs/hle-gaps/4.1.md 4.1.32, 4.1.37). Whether that falls inside the open's
+      // step is the lens poll's phase against the step's end (X: E143 the event at 3362.5 ms, panel 10 at 3363.9, the
+      // first 944 at 3367.0, the open's end at 3374.9), so the 944s the open took go to the idle's check below
+      const all = taken(), cut = all.findIndex(([id]) => id === 944), start = cut < 0 ? all : all.slice(0, cut), early = all.slice(start.length);
+      const ids = [...new Set(start.map(([id]) => id))];
+      ok(JSON.stringify(ids) === JSON.stringify(START_TRAS), `${tag}: the start's transactions handed to the exec in order: ${ids}${early.length ? ` (then ${early.length} of the shooting screen's from ${early[0][0]})` : ''}`);
       const wrong = start.filter(([id, , res]) => res !== (NATIVE_RESULT[id] ?? 0));
       ok(start.length && !wrong.length, `${tag}: each answered natively (992 0xf0000058, the others 0): ${JSON.stringify(wrong)}`);
       idle(2000);
-      const quiet = taken();
+      const quiet = [...early, ...taken()];
       ok(quiet.some(([id]) => id === 944) && quiet.every(([, , res]) => res === 0), `${tag}: the idle's getHistogramData (944) answered natively: ${JSON.stringify(quiet.slice(0, 4))}`);
       // the VSC histogram (docs/hle-gaps/4.2.md 4.2.1): runs on the TFT channel only, each ended natively and its DISPLAY
       // cmd 16 run by S-DISPQ, whose bin reads are answered under A-VSCHIST-2 (HIST_BIN_WORDS words a read)

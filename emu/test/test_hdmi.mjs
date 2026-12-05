@@ -23,8 +23,9 @@
 //                HDMI output, DISPLAY cmd 45, the HDMI device alone open in format 13 with its timing, IRQ 239 a third
 //                time for the SCDC write's bits 7, 6 (taken inside its poll, the DISPLAY task at PSW 0xf00 under
 //                H-TASKPSW; E143 pins it at the poll's end) and a fourth for the open's update, one SCDC write, S-PROP's property 16, VSC channel 0 latched for 1080p and
-//                its composite (the window, no plane drawn), on E146 and E147 with S-HDMIAUD listed (A-HDMICAL only
-//                after a start with the cable in, not the default since 2026-12-05); a
+//                its composite (the window, no plane drawn), S-HDMIAUD listed where AUD_MAIN does not run (E146 and
+//                E147 with CPU 2 stood in; A-HDMICAL on them only after a start with the cable in, not the default
+//                since 2026-12-05); a
 //                second plug and fw_0501 are refused; the unplug: IRQ 239 alone, the disconnect report, no errlog, no
 //                output change (HDMI stays open), a second unplug refused; a negative control with the base block's
 //                checksum off by one: six reads of block 0, the errlog 0x37009108 and 0x37008206, EDID state 0xff, the
@@ -184,11 +185,13 @@ async function sessionBody(ok, bad) {
   ok(rec.kind === 'hdmi' && rec.hdmi?.edid_state === '0xf0' && rec.hdmi?.ddc_reads === 2 && rec.hdmi?.cable === 'in', `${MODEL}: the plug ends with the EDID read and parsed: ${JSON.stringify(rec.hdmi)}`);
   // E143, E146, E147 (S-OUTDEV): IRQ 239 a third time for the SCDC write's bits 7, 6 (A-HDMIDDCW), taken inside its
   // poll since the DISPLAY task runs it at a task's PSW (H-TASKPSW; with PSW 0 it waited and merged with the next), a
-  // fourth for the HDMI open's update (UPDCTRL, "Update Done"); E146 and E147 with AUD_EXEC's reply answered
-  // (S-HDMIAUD), and with the calibration word taken as set (A-HDMICAL) where the start had the USB cable in: the boot
-  // reads the word only while the switch 0x0400 reads 0, a cable in (docs/hle-gaps/4.9.md 4.9.1); with no cable, the
-  // bodies' default since docs/hle-gaps/4.7.md 4.7.23, it is not read and the plug opens HDMI as on E143
-  const opens = ['E143', 'E146', 'E147'].includes(MODEL), aud = MODEL !== 'E143', calib = aud && cableAtStart;
+  // fourth for the HDMI open's update (UPDCTRL, "Update Done"); AUD_EXEC's reply answered by S-HDMIAUD where AUD_MAIN
+  // does not run (no audio hardware: E146 and E147 with CPU 2 stood in, their default; with --cpu2 native their
+  // --audio auto runs it, docs/hle-gaps/4.1.md 4.1.35, 4.1.37), else by AUD_MAIN; on E146 and E147 the calibration
+  // word taken as set (A-HDMICAL) where the start had the USB cable in: the boot reads the word only while the switch
+  // 0x0400 reads 0, a cable in (docs/hle-gaps/4.9.md 4.9.1); with no cable, the bodies' default since
+  // docs/hle-gaps/4.7.md 4.7.23, it is not read and the plug opens HDMI as on E143
+  const opens = ['E143', 'E146', 'E147'].includes(MODEL), aud = !s.audio_hw, calib = MODEL !== 'E143' && cableAtStart;
   ok(JSON.stringify(taken) === JSON.stringify([hpd.irq, irq, irq, ...(opens ? [irq, irq] : [])]), `${MODEL}: the CPU takes IRQ ${hpd.irq}, then IRQ ${irq} for each E-DDC read${opens ? ', for the SCDC write and for the open\'s update' : ''}: ${JSON.stringify(taken)}`);
   if (MODEL === 'E143') {
     ok(scdc.length === 1 && scdc[0].psw === 0xf00 && scdc[0].d0 === 0xc0 && scdc[0].handlers === 3 && handled === 4,

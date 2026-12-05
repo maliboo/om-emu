@@ -114,7 +114,16 @@ export async function touchShutterSession() {
       // as camapp 1's): queue's slide comes 0.6 s after the start
       idle(s, 600);
       for (const [action, x] of [['down', 100], ['move', 110], ['move', 120], ['move', 130], ['up', 130]]) pl.run_input({ type: 'touch', action, x, y: 200 });
-      idle(s, 200);                                // the application takes the GUI's forwards on its own task
+      // the application takes the GUI's forwards on its own task: under camapp 3 the dial is taken once it has entered
+      // the touch-release state (a lookup in its table), in 50 ms slices. On TAKE's native route the touch's shot goes
+      // on and the application's lookups leave that table 150..300 ms after the release (X), so a fixed 200 ms made
+      // the dial's table depend on how long the touch's own steps ran (84 ms for the down where it met the GUI's
+      // 0x03000059, 500 ms after the lens's state event; docs/hle-gaps/4.1.md 4.1.37). Under camapp 1 (no such
+      // state) 200 ms as before
+      {
+        const to = lab.lab_time() + 200e6;
+        while (lab.lab_time() < to && !(camapp === 3 && t.lookups.some(([, tb]) => tb === TOUCH_RELEASE_TABLE))) s.idle_slice(Math.min(to, lab.lab_time() + 50e6));
+      }
       t.after_touch = t.lookups.length;
       pl.run_input({ type: 'dial', id: 'main', detents: 2 });
     } catch (e) { t.error = e.message.slice(0, 600); }
