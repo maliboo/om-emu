@@ -388,8 +388,8 @@ information, S2 the capture display and the rec view. What runs below it is stoo
   the fills (S-IMGPRO, A-IMGPRO-1; `src/dev/imgpro.mjs`), H-IMGPROINIT attaches its IRQ and S-STAGE9 sets the image
   stage the play buffer waits for (`docs/hle-gaps/4.3.md` 4.3.1). The TFT composes with the histogram's registers under
   the opt-in A-VSCHIST-3 (`docs/hle-gaps/4.2.md` 4.2.4). Since 2026-12-03 it is E143's default (`--camapp auto`,
-  the players' and `bin/session.mjs`'s default, and the browser player's: control camapp 3 on E143, 1 on every other
-  body; `src/lab/camapp.mjs` CAMAPP_DEFAULT), with the play module native and S-TAKEPIC on, so a release is the
+  the players' and `bin/session.mjs`'s default, and the browser player's: control camapp 3 on E143, and on E146 and
+  E147 since 2026-12-05 (`docs/hle-gaps/4.1.md` 4.1.41), 1 on every other body; `src/lab/camapp.mjs` CAMAPP_DEFAULT), with the play module native and S-TAKEPIC on, so a release is the
   native sequence's from S1 to its standby (S-TAKERDY, S-AFRESULT, S-TAKEPIC, S-TAKECMPL, S-TAKEFREE, and
   S-THRTAKEOVER for the first S1 after the start) and S-RELSEQ, S-TRAACK, S-AFLOCK and S-SEQSTANDBY are not in use
   there; `--camapp 1` (or control camapp 1) keeps camapp 1's session for comparison, and a `--replay` of a
@@ -513,16 +513,16 @@ node emu/bin/play.mjs --take native              # the probe's tasks and TAKE_MO
                                                  # StlEnd2 with S-TAKEPIC at StlTake's capture (H-STBSEQ,
                                                  # S-STLCAP, S-TAKEBC, S-AFMKNT; 4.1.33)
 node emu/bin/play.mjs --model E146 --take native --camapp 3 --cpu2 native --cpu3 native
-                                                 # the same route on E146 or E147 (4.1.34): CPUs 2 and 3 native
-                                                 # (opt-in there), at their lever's SW_2 (MF); auto gives it
-                                                 # under those options, stand-in with the bodies' defaults;
-                                                 # take_still's still states are E143's alone
+                                                 # the same route on E146 or E147 (4.1.34): CPUs 2 and 3 native,
+                                                 # at the lever's SW_1 as on E143 (4.1.38); their default since
+                                                 # 2026-12-05 (4.1.41: camapp 3, CPUs 2 and 3 native, so auto
+                                                 # gives it), with take_still's still states (4.1.35)
 node emu/bin/play.mjs --take stand-in            # S-TAKERDY's route: TAKE's tasks not run, S-MODACK answering
                                                  # TAKE_FUNC's and TAKE_EXEC's queues (E143's default before
-                                                 # 2026-12-04; E146's and E147's under auto)
+                                                 # 2026-12-04, E146's and E147's before 2026-12-05)
 node emu/bin/play.mjs --cpu2 native              # CPU 2 on the machine's second core from its entry (default on
-                                                 # E143 via --cpu2 auto, opt-in on E146 and E147 with --cpu3
-                                                 # native for TAKE's native route; --cpu2 stand-in restores S-CPU2;
+                                                 # E143 via --cpu2 auto, and on E146 and E147 since 2026-12-05
+                                                 # with CPU 3, 4.1.41; --cpu2 stand-in restores S-CPU2;
                                                  # docs/hle-gaps/4.6.md 4.6.1)
                                                  # with CPU 0's CPUCONN (H-CPUCONN0), USTART_L2 stood in
                                                  # (H-CPU2LOADER) and CPU 2's queue tasks (H-CPU2TASKS), among them
