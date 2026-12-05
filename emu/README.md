@@ -343,7 +343,9 @@ information, S2 the capture display and the rec view. What runs below it is stoo
   the application's event tasks sleeps (H-CHAINREST, at most 200 ms in 1 ms slices): their touch driver sleeps 1 ms
   each time it wakes the controller, and a step that ended at its settle ended before the screen was built. So their
   start on the TFT ends on the shooting screen with a published frame, as E143's, and the eye sensor and the LV button
-  switch the display both ways (`FIDELITY-NOTES.md` 1.6; X, `test/test_dispswitch.mjs`).
+  switch the display both ways (`FIDELITY-NOTES.md` 1.6; X, `test/test_dispswitch.mjs`). The same rest follows a tick
+  that delivered a stand-in's reply (an idle slice's or a step's end), so a chain of replies, as TAKE's power-on through
+  start under control camapp 3, ends in the tick that started it (`docs/hle-gaps/4.1.md` 4.1.39).
 - A half press in focus shows the green AF frame and focus mark. They are CPU 3's (its task DISP_FRAME draws them into
   the TFT's face-frame plane), so S-DISPFRAME runs DISP_FRAME on the lab CPU for each post to it, S-TAKEFRAME sets the
   frame display mode the TAKE module would, S-AFOSD uploads the indicator and the AF frame the AF module would, and

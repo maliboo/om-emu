@@ -2839,7 +2839,8 @@ export class PlaySession extends N.NavSession {
   }
   // H-CHAINREST (a body of src/fw/models.mjs chain_sleeps: E146, E147): inside a step whose post-condition is the end
   // of a chain those tasks run (the display switch's re-entry, under control camapp 3 the application's own output
-  // change, the application's start), lab time runs on in
+  // change, the application's start; since 2026-12-05 also camapp.tick after it delivered a reply or a timed post, the
+  // chain that started, docs/hle-gaps/4.1.md 4.1.39), lab time runs on in
   // CHAIN_SLICE_NS slices while one of them sleeps, the stand-ins' replies delivered after each slice as after an input
   // (camapp.pump: S-DISPQ's, S-MODACK's), at most CHAIN_LIMIT_NS. A settle runs the firmware at one lab time, so a
   // chain with a sleep in it is not at its end when the settle returns: E146's and E147's touch driver sleeps 1 ms

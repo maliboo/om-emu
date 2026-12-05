@@ -85,6 +85,12 @@ const EXPOSE_STATE = A(0x62ABD78A), EXPOSE_REFUSED = 0x0E001F04;
 // the module event post (src/lab/camapp.mjs MODULE_EVENT_PUBLISH) and the power manager's status event, which its 1 s
 // poll (0x500441b8 -> 0x500445c8) publishes at the poll after the status changes (4.1.33 round 4)
 const MODULE_EVENT_POST = A(0x50025095), POWER_STATUS = 0x040A0074;
+// the application's rec view cancel check (checkCancelRecviewSubAppMdlRecview, E143 0x51057ab7) on the key code the
+// status publish reaches it as ("Other Key Pressed": 0x0300006e on E143 and E146, 0x0300006f on E147, X): E143's list
+// of codes that keep the rec view (0x51057bb7..0x51057be3) lacks it, so the publish cancels the rec view (TRA 997, the
+// sequence's END_RECVIEW) and 782 follows; E146's and E147's lists have it (`cmp 0x0300006e,d3` / `cmp 0x0300006f,d3;
+// beq` to "keep", D: the sites below), so the rec view stays until the next S1 (docs/hle-gaps/4.1.md 4.1.39)
+const RECVIEW_KEPT = { E146: [0x51064CD8, 0x6E], E147: [0x5106E90A, 0x6F] }[MODEL] ?? null;
 
 async function open(extra = {}, still = false) {
   const { loadImage, loadBlock, loadNand, createHash } = await import('../checks/lib/env.mjs');
@@ -315,15 +321,22 @@ export async function stillSession() {
       const e0 = refused();
       ok(ca.card_images() === 1 && state() === 'Idle' && fe?.command === 0xE01 && !f401 && lab.sim.read(EXPOSE_STATE, 1)[0] === 1,
         `${tag}: a picture, TAKE_MAIN Idle, StlTake's TAKE_FOCUS RELEASE_END (${h8(fe?.command ?? 0)}), no 0x401, TAKE_EXPOSE back at 1 (${lab.sim.read(EXPOSE_STATE, 1)[0]}): ${ca.card_images()} ${state()}`);
-      // the shot's BufferFree 782 follows the power manager's status publish when that falls after the shot (786),
-      // else it comes at the next S1, in phase 102 after 826 (4.1.19's free at the next S1); where the publish falls is
-      // the 1 s poll's phase at the test's S1 (X, 4.1.36: E143 after the shot, E146 and E147 before it at S1)
+      // the shot's BufferFree 782 follows the end of its rec view: where the power manager's status publish falls after
+      // the shot (786) and the body's cancel check lets its key cancel the rec view (E143; RECVIEW_KEPT), at the
+      // releases; else at the next S1, in phase 102 after 826 (4.1.19's free at the next S1). Where the publish falls is
+      // the 1 s poll's phase at the test's S1 (X, 4.1.36, 4.1.39)
+      if (RECVIEW_KEPT) {
+        const { runtime } = await import('../src/lab/hle.mjs');
+        const [site, code] = RECVIEW_KEPT, b = [...lab.sim.read(runtime(site), 8)];
+        ok(JSON.stringify(b) === JSON.stringify([0xfc, 0xcb, code, 0, 0, 3, 0xc8, b[7]]), `${tag}: ${h8(site)} is the cancel check's cmp 0x30000${code.toString(16)},d3; beq (${b.map((x) => x.toString(16)).join(' ')})`);
+      }
+      const cancels = afterShot && !RECVIEW_KEPT;
       const at782 = releases.indexOf('101:782');
-      ok(afterShot ? at782 > releases.indexOf('101:786') : at782 < 0, `${tag}: 782 at the releases ${afterShot ? 'after 786, the status published after the shot' : 'not, the status published before the shot'}: ${releases}`);
+      ok(cancels ? at782 > releases.indexOf('101:786') : at782 < 0, `${tag}: 782 at the releases ${cancels ? 'after 786, the status published after the shot' : `not, the status published ${afterShot ? 'after the shot and its key keeping the rec view' : 'before the shot'}`}: ${releases}`);
       seq.length = 0; s.key('s1', 'down'); ca.pump(); idle(600);
-      const s1 = seq.splice(0), want = afterShot ? S1_AF : ['101:826', '102:782', ...S1_AF.slice(1)];
+      const s1 = seq.splice(0), want = cancels ? S1_AF : ['101:826', '102:782', ...S1_AF.slice(1)];
       ok(JSON.stringify(s1) === JSON.stringify(want) && refused() === e0,
-        `${tag}: the next S1 as the first${afterShot ? '' : ', 782 in 102 after 826'} (${s1}), no 0x0e001f04 (${refused() - e0})`);
+        `${tag}: the next S1 as the first${cancels ? '' : ', 782 in 102 after 826'} (${s1}), no 0x0e001f04 (${refused() - e0})`);
     } catch (e) { bad.push(`${tag}: ${e.message.slice(0, 800)}`); checks++; }
     x?.pl.close_session();
   }

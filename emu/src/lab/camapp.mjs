@@ -1042,6 +1042,7 @@ export class CamApp {
   constructor(session) {
     this.s = session;
     this.acks = [];            // module requests waiting for their reply
+    this.delivered = 0;        // the replies and timed posts delivered so far (pump, tick): tick's H-CHAINREST runs after some
     this.modpost_taken = 0;    // S-MODPOST: the posts taken so far (the player lists the stand-in once one was),
     this.modpost_left = new Map();  // queue -> [{what, from, task, step}] of the direct posts left in it
     // S-TAKERDY: on (control camapp 3 on a body whose TAKE protocol the rule reads, E143, E146 and E147, without the
@@ -1975,6 +1976,7 @@ export class CamApp {
   pump() {
     const s = this.s, lab = s.lab, dq = lab.dispq_deliver ?? [];
     for (let n = 0, m = 0, k = 0, d = 0, t = 0; dq.length || this.acks.length || this.play_pending.length || this.dispsync.size || this.take?.pending.length;) {
+      this.delivered += 1;
       if (this.take?.pending.length) {                                             // S-TAKEREQ's replies (take.mjs)
         if (++t > 200) throw new FirmwareError(`S-TAKEREQ: more than 200 replies in one step (${this.take.pending.length} pending)`);
         this.take.deliver();
@@ -2706,13 +2708,16 @@ export class CamApp {
     }
     this.funcs = [];
   }
-  // After lab time passed (an idle slice, a step): the replies, and every timed post that is due.
+  // After lab time passed (an idle slice, a step): the replies, and every timed post that is due; then, on a body whose
+  // chains sleep (src/fw/models.mjs chain_sleeps: E146, E147), H-CHAINREST through the chains those started.
   tick() {
+    const d0 = this.delivered;
     this.pump();
     const t = this.s.lab.lab_time();
     for (const [n, due] of [...this.long_timers].sort((a, b) => a[1] - b[1])) {
       if (due > t) continue;
       this.long_timers.delete(n);
+      this.delivered += 1;
       this.log.push(['timer', `long timer ${h8(LONG_TIMER_EVENT | n)} ran out`]);
       this.s.lab.call(MODULE_EVENT_PUBLISH, { d0: LONG_TIMER_EVENT | n, d1: 0 }, null, null, 50000000);
       this.s.settle('S-LONGTIMER');
@@ -2744,12 +2749,27 @@ export class CamApp {
     while (this.timed.length && this.timed[0][0] <= now) {
       const due = this.timed[0][0], batch = [];
       while (this.timed.length && this.timed[0][0] === due) batch.push(this.timed.shift());
+      this.delivered += batch.length;
       if (this.shutter_sound && batch.some(([, name]) => name === 'END_EXPOSE')) this.shutter_sound.close(due);   // S-SHUTTERSND: it ends
       this.post_all(batch.map(([, name, param]) => [name, param]));
       for (const [, name, param] of batch) if (name === 'UPDATE_SHOOTING_TIME' && this.recording !== null) this.at(1e9, name, param + 1);
     }
     if (this.mdet) this.mdet.tick();                                                // S-TAKEMDET, S-TAKEFRAME's subject bit
     else this.subject?.tick();                                                      // S-SUBJECT
+    // H-CHAINREST after the tick's deliveries (play.mjs chain_rest): each reply or post above ran its chain in a settle,
+    // at one lab time. On E143 a chain of the application's that a reply starts runs to its end in that settle (the
+    // next request's reply comes in the same pump); on E146 and E147 the touch driver's wake sleeps 1 ms inside it (the
+    // GUI's or an event task's draw: the panel's open, a gesture mask's set), so the settle ended with the task asleep
+    // and the chain's next request, and its reply, waited for the next tick: one hop of the chain per idle slice or step
+    // (X: under control camapp 3 with CPUs 2 and 3 native, TAKE's power-on through start after the start's step took
+    // about ten 100 ms slices on E146, one on E143; in one 6 s slice the shooting screen's last draw came at the next
+    // slice). So lab time runs on through those sleeps here as after the start's step, with the replies delivered
+    // after each 1 ms; where the rest ran, a DISPLAY vsync wait it ended in is settled on as a settle's would be
+    // (K-DISPVSYNC's rule (1), docs/hle-gaps/4.1.md 4.1.39)
+    if (this.delivered !== d0) {
+      const chain = this.s.chain_rest('tick');
+      if (chain.slices) this.s.vsync_rest('tick: H-CHAINREST');
+    }
   }
   // the static tasks with the application's event task entry
   event_tids() { return [...this.s.lab.nk.tasks()].filter(([, [e]]) => e === CA_EVENT_TASK).map(([t]) => t); }
