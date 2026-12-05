@@ -83,13 +83,20 @@ export async function cpu1Session() {
   // camapp 3 (E143's default since 2026-12-03) the GUI's histogram takes the live scene's bins 117 to 150 ms after it
   // (X, 2026-12-03: its first OSD_DRAW_CPU2 reply then), so a frame at 100 ms, which the idle slices' end puts anywhere
   // in that span with the cores' instructions on machine time, is before or after it by the session's cores; 300 ms
-  // is past it
+  // is past it. The scene comes past the start's date prompt (the shooting screen, panel 10, in 50 ms slices, at most
+  // 1 s): since H-AUDSTART runs before the lens's start (docs/hle-gaps/4.1.md 4.1.37, 4.1.42) the prompt's end (the
+  // lens's state event) falls inside the start's step or after it by the session's cores (X: the --cpu3 stand-in
+  // session's start ended on panel 10 at 3374.88 ms, the --cpu1 stand-in session's on the prompt at 3372.56), and the
+  // frames after a scene given on the prompt differ from those after one given on panel 10
   const shoot = (pl) => {
     const s = pl.session, lab = s.lab;
     let seq = 1;
     const input = (inp) => { const q = seq++; pl.apply({ ...inp, t_wall: pl.wall(), seq: q }); return pl.box.pop(q); };
     const idle = (ms) => { const to = lab.lab_time() + ms * 1e6; while (lab.lab_time() < to) { s.idle_slice(Math.min(to, lab.lab_time() + 50e6)); s.frame(); } };
     const frame = () => { const [, , w] = s.frame(); return sha(w); };
+    const past = lab.lab_time() + 1000e6;
+    while (lab.panels.at(-1)?.[1] !== 10 && lab.lab_time() < past) { s.idle_slice(Math.min(past, lab.lab_time() + 50e6)); s.frame(); }
+    if (lab.panels.at(-1)?.[1] !== 10) throw new Error('the start\'s date prompt did not give way to the shooting screen within 1 s');
     input({ type: 'scene', change: { liveview: true } });
     idle(300);
     const f0 = frame();

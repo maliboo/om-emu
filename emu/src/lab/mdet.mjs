@@ -161,7 +161,7 @@ const YC_W = 640, YC_H = 480, YC_BYTES = 2 * YC_W * YC_H, YC_ALIGN = 128, YC_ID 
 const STILL = 0, NO_ZOOM = 100;
 // S-TAKEMDET's pace: an offer per 1/15 s of lab time, S-SCENE's frame step (play.mjs SCENE_STEP_NS), still scene or
 // moving (I: take_mov offers each live-view frame; the lab's live view moves at that step)
-const OFFER_NS = 1e9 / 15;
+export const OFFER_NS = 1e9 / 15;
 // S-DML's records: the group (0: the scene's subjects carry no sub-kind) and the score (Q12; spec 5.2.1 asks
 // 0x0d00..0x1000); the 10-bit centre's bounds (the clamp at 639 / 479, spec 5.2). PART: the class within the group,
 // 3g + PART, of each part S-SCENE names (scene.mjs SUBJECTS): the helmet is part 2, the larger of the two parts, into

@@ -328,8 +328,8 @@ async function inProcess(what, { device = 'tft', mdet = true, race = false, cama
     const boxes = boxesOn(device);
     // mirror: the box mirrored about the TFT panel's centre (mirrored above), where DISP_FRAME draws it at the
     // monitor's position 4
-    const cover = (i = 0, dev = device, mirror = false) => {
-      const [w, h, words] = s.frame('boundary', false), clip = dev === 'evf' ? [0, 0, 1600, 1200] : [50, 0, 850, 600], b = boxesOn(dev)[i];
+    const cover = (i = 0, dev = device, mirror = false, frame = null) => {
+      const [w, h, words] = frame ?? s.frame('boundary', false), clip = dev === 'evf' ? [0, 0, 1600, 1200] : [50, 0, 850, 600], b = boxesOn(dev)[i];
       return edgeCoverBy((x, y) => x >= 0 && y >= 0 && x < w && y < h && words[y * w + x] === GREY, mirror ? mirrored(b) : b, 4, clip);
     };
     if (race) {
@@ -367,7 +367,10 @@ function raceSession(take, unmirror = false) {
     const native = s.opts.take === 'native', fmt = (cs) => cs.map((c) => c.map((v) => v.toFixed(2))).join(' / ');
     ok(native === (take === null), `${what}: the route ${s.opts.take ?? 'stand-in'} (E143's default native, --take stand-in the stand-in route)`);
     s.step('SET:1682=1');
-    const n6 = upTo(6), c0 = [0, 1].flatMap((i) => [cover(i), cover(i, 'tft', true)]), st0 = s.camapp.status().subject;
+    // the four edges from one frame: each cover() takes a frame at the next boundary, so four of them ran lab time
+    // 67 ms on, which since H-AUDSTART ran before the lens's start (docs/hle-gaps/4.1.md 4.1.42) reached the next
+    // offer on the stand-in route (X: the sixth at 4540.5 ms, the seventh's step at 4600) and its frames
+    const n6 = upTo(6), f0 = s.frame('boundary', false), c0 = [0, 1].flatMap((i) => [cover(i, 'tft', false, f0), cover(i, 'tft', true, f0)]), st0 = s.camapp.status().subject;
     ok(boxes.length === 2 && n6 === 6 && st0?.frames === 0 && c0.every((c) => c.every((v) => v < 0.2)),
       `${what}, ${n6} offers: no frame yet: edges ${fmt(c0)}, ${JSON.stringify(st0 ?? null)}`);
     upTo(8);

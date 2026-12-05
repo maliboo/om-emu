@@ -690,7 +690,7 @@ export async function storageSession() {
     const { jpegOfFrame } = await import('../src/lab/jpeg.mjs');
     const { decodeJpeg } = await import('../refs/jpeg.mjs');
     const { readExif, jpegSegments } = await import('../refs/exif.mjs');
-    const { runtime } = await import('../src/lab/hle.mjs');
+    const { runtime, disasm } = await import('../src/lab/hle.mjs');
     const { encoderStream } = await import('../src/lab/rec.mjs');
     const { pack } = await import('../src/util/bytes.mjs');
     const card = new SdCard();
@@ -698,7 +698,8 @@ export async function storageSession() {
       { rom: loadImage(), resBlock, nand: loadNand(), createHash, wallClock: () => performance.now() / 1000, card: { open: () => card, save() {} } });
     try {
       pl.open_session();
-      const rec = pl.session.storage.rec, DATE = [2026, 11, 8, 12, 34, 56], HEADER = rec?.header, body = EXIF_BODY[MODEL], setRuns = [];
+      const rec = pl.session.storage.rec, DATE = [2026, 11, 8, 12, 34, 56], HEADER = rec?.header, body = EXIF_BODY[MODEL], setRuns = [], stamps = Object.assign([], { harness: [] });
+      let clockSet = null;
       const still = rec?.image && STILL_PATH[MODEL] ? { ...STILL_PATH[MODEL], runs: new Map(), requests: [] } : null;
       // the DCF name: the file letter, the month in hex and the day of the capture's stamp (docs/hle-gaps/4.8.md 4.8.9)
       const file1 = rec ? `${DIR}/P${DATE[1].toString(16).toUpperCase()}${String(DATE[2]).padStart(2, '0')}0001.${names.ext}` : FILE1;
@@ -708,6 +709,24 @@ export async function storageSession() {
         lab.sim.write(at, pack('<HBBBBBBH', ...DATE, 0, 0));
         lab.call(rec.R.clock_set, { a0: at }, null, null, 2000000);
         pl.session.settle('the clock setting');
+        // the shot's clock read (rec.mjs clock_read): its lab time and what the clock gave into a0 (year u16, month,
+        // day, hour, minute, second). S-EXIFPRM's call of it (lab.call: the bodies whose EXIF block the lab fills), else
+        // the firmware's own reads (TAKE's still states natively, E143's default: seen at their returns, mdr at entry)
+        clockSet = lab.lab_time();
+        const date = (a) => { const b = lab.sim.read(a, 7); return [b[0] | b[1] << 8, ...b.subarray(2, 7)]; };
+        const call = lab.call.bind(lab), into = [], rets = new Set();
+        lab.call = (fn, regs, ...more) => {
+          const r = call(fn, regs, ...more);
+          if (fn === rec.clock_read) stamps.harness.push({ t: lab.lab_time(), date: date(regs.a0 >>> 0) });
+          return r;
+        };
+        lab.observe(rec.clock_read, (l, r) => {
+          into.push(r.a0 >>> 0);
+          const ret = disasm(r.mdr >>> 0);
+          if (rets.has(ret)) return;
+          rets.add(ret);
+          l.observe(ret, (l2) => { if (into.length) stamps.push({ t: l2.lab_time(), date: date(into.pop()) }); }, 'test: the clock read\'s return');
+        }, 'test: the clock read');
         // the EXIF set's runs, seen at its entry (where the rule reads it: S-EXIFPRM runs it natively)
         if (rec.exif_set()) lab.observe(rec.R.exif.set, (l, r) => setRuns.push(r.a0 >>> 0), 'obs-exif-set');
         // the still path's landmarks (STILL_PATH), counted through the shot; the request's copy at the stage-table fill
@@ -742,9 +761,18 @@ export async function storageSession() {
         const segs = data ? jpegSegments(data) : [], x = data ? readExif(data) : null, t = (m, k) => m?.get(k)?.trim?.();
         const tables = body?.xmp ? 3 : 2;
         ok(segs[1]?.marker === 0xE1 && (!body?.xmp || segs[2]?.marker === 0xE1) && segs[tables]?.at === HEADER + 2, `SOI, APP1 Exif, ${body?.xmp ? 'APP1 XMP, ' : ''}then the stream's tables: ${segs.slice(0, 4).map((g) => `${g.marker.toString(16)}@${g.at}`).join(' ')}`);
-        const dt = `${DATE[0]}:${DATE.slice(1, 3).map((v) => String(v).padStart(2, '0')).join(':')} ${DATE.slice(3).map((v) => String(v).padStart(2, '0')).join(':')}`;
+        // the dates the clock gave at the shot's read: the set's, its second counted on from the set (the clock's own
+        // seconds start there, X: 12:34:57 1.00 s after it). The read comes about 1 s after the set, so which second
+        // it gives follows where the shot falls (X: 0.95 s after the set until H-AUDSTART ran before the lens's
+        // start, 1.03 s since, the WAIT:100 before S1 then ending 183.5 ms after it began, not 116.7;
+        // docs/hle-gaps/4.1.md 4.1.42), and the check compares the file's dates with the read's
+        const fmt = (d) => `${d[0]}:${d.slice(1, 3).map((v) => String(v).padStart(2, '0')).join(':')} ${d.slice(3).map((v) => String(v).padStart(2, '0')).join(':')}`;
+        const reads = stamps.harness.length ? stamps.harness : stamps, stamp = reads.length === 1 ? reads[0] : null;
+        const elapsed = stamp ? Math.floor((stamp.t - clockSet) / 1e9) : null, dt = stamp ? fmt(stamp.date) : null;
+        ok(stamp && fmt(stamp.date.slice(0, 5)) === fmt(DATE.slice(0, 5)) && stamp.date[5] === DATE[5] + elapsed,
+          `the shot's clock read: ${stamps.harness.length} by S-EXIFPRM, ${stamps.length} by the firmware, ${dt} ${stamp ? ((stamp.t - clockSet) / 1e6).toFixed(1) : '?'} ms after the clock's set to ${fmt(DATE)}`);
         ok(body && t(x?.ifd0, 0x10F) === body.make && t(x?.ifd0, 0x110) === body.model, `the firmware's Make and Model (refs/exif.mjs): '${t(x?.ifd0, 0x10F)}' '${t(x?.ifd0, 0x110)}', ${MODEL}'s '${body?.make}' '${body?.model}'`);
-        ok(x?.ifd0.get(0x132) === dt && x?.exif?.get(0x9003) === dt && x?.exif?.get(0x9004) === dt, `the firmware's dates are the clock's ${dt}: ${x?.ifd0.get(0x132)}, ${x?.exif?.get(0x9003)}, ${x?.exif?.get(0x9004)}`);
+        ok(dt && x?.ifd0.get(0x132) === dt && x?.exif?.get(0x9003) === dt && x?.exif?.get(0x9004) === dt, `the firmware's dates are the clock's ${dt}: ${x?.ifd0.get(0x132)}, ${x?.exif?.get(0x9003)}, ${x?.exif?.get(0x9004)}`);
         const version = x?.exif ? String.fromCharCode(...x.exif.get(0x9000)) : null;
         ok(version === body?.version && x.makernote?.header === body.notes && x.ifd1?.has(0x201) && x.ifd1.get(0x202) === 0,
           `ExifVersion ${version} (${MODEL}'s ${body?.version}), the maker notes '${x?.makernote?.header}' (${MODEL}'s '${body?.notes}', ${x?.makernote?.length} bytes), IFD1's thumbnail slot of length 0: ${x?.ifd1?.get(0x202)}`);

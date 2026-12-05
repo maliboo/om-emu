@@ -157,6 +157,7 @@ export async function mdetSession() {
   const { Player } = await import('../src/lab/player.mjs');
   const { PLAYER_PARSER } = await import('../scenarios/session_replay.mjs');
   const { MODEL_INFO } = await import('../src/fw/model.mjs');
+  const { OFFER_NS } = await import('../src/lab/mdet.mjs');
   const results = new Map();
   let seq = 0;
   const pl = new Player({ ...PLAYER_PARSER, no_browser: true, idle: 'off', a15: 'on', out: '<out>', no_wait_on_error: true, debug_api: true, cpu3: 'stand-in' },
@@ -282,18 +283,28 @@ export async function mdetSession() {
     const LOST = lab.call(PROP_READ, { d0: OBJ_MDET, a0: data61, d1: LOST_PASSES }, null, null, 2000000).d0;
     s.scene_input({ preset: 'static' });
     for (let i = 0; i < LOST + 2; i++) idle(70);
+    // The race scene is three inputs (the preset, then each racer held), and each input's step ends with the
+    // application's tick, which makes an offer where lab time has crossed an offer's step (OFFER_NS, 1/15 s): an
+    // offer between them shows MDET the racers still moving. So the inputs come just after an offer's step begins
+    // (they take 33 ms, X), checked: no offer among them; and the racers' runs are counted as offers from there, not
+    // as idle slices. Since H-AUDSTART runs before the lens's start (docs/hle-gaps/4.1.md 4.1.37, 4.1.42) the preset's
+    // step crossed a step (X: 7676.9 to 7710.1 ms), one racer was reported at the seventh run, the other at the
+    // eighth, and [915] idle slices after the inputs made [915] + 1 runs
+    s.idle_slice(Math.ceil((Math.floor(lab.lab_time() / OFFER_NS) + 1) * OFFER_NS) + 1e6);
+    const o0 = s.camapp.mdet.offers, raceRuns = () => s.camapp.mdet.offers - o0;
+    const runTo = (n) => { for (let i = 0; i < 2 * n + 4 && raceRuns() < n; i++) idle(70); return raceRuns(); };
     s.scene_input({ preset: 'race' });
     s.scene_input({ layer: { index: 1, speed: 0 } });
     s.scene_input({ layer: { index: 2, speed: 0 } });
-    for (let i = 0; i < hits; i++) idle(70);
+    const among = raceRuns(), nHits = runTo(hits);
     const early = s.camapp.mdet.subjects().length, earlyFrames = s.camapp.status().subject?.frames;
-    idle(70);
+    runTo(hits + 1);
     // the offer that first reports the racers: the near racer overlaps the AF area and is LAF's candidate (slot 0,
     // LAF's row 0 its box), the far one not; the tracking status is set and no table written (as with the rider)
     const L1 = s.camapp.status().mdet.laf, row0 = LAF_ROW0.map((a) => lab.sim.read(a, 2)).map((b) => b[0] | b[1] << 8), frames1 = s.camapp.status().subject.frames;
-    idle(70);
+    runTo(hits + 2);
     const m = s.camapp.mdet, rx = m.subjects(), out2 = dml.last().out[0];
-    ok(early === 0 && earlyFrames === 0 && LOST === 8, `the race: no subject and no frame after ${hits} runs (the stabilisation's hits), ${early} / ${earlyFrames}; a lost track lasts ${LOST} passes`);
+    ok(among === 0 && nHits === hits && early === 0 && earlyFrames === 0 && LOST === 8, `the race: no subject and no frame after ${nHits} runs (the stabilisation's hits ${hits}; ${among} offers among the scene's inputs), ${early} / ${earlyFrames}; a lost track lasts ${LOST} passes`);
     const near = m.boxes.reduce((a, b) => (b[2] - b[0] > a[2] - a[0] ? b : a)), cen0 = [(near[0] + near[2]) >> 1, (near[1] + near[3]) >> 1];
     const overlaps = (b) => b[0] <= L1.area[2] && b[2] >= L1.area[0] && b[1] <= L1.area[3] && b[3] >= L1.area[1];
     ok(L1.candidates[0] === 1 && L1.candidates.slice(1).every((c) => c === 0) && row0[0] === cen0[0] && row0[1] === cen0[1] && L1.tracking === 1 && frames1 === 0 &&

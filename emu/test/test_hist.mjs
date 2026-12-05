@@ -289,6 +289,26 @@ export async function histEvfSession() {
     lab.observe(ISR_ACKED, () => acked.push(ch.w[R.INTST1 / 4]), 'test: the ISR\'s return');
     return { ends, posts, acked };
   };
+  // A run on the TFT under way and the DISPLAY task free: past the start's date prompt (the shooting screen, panel 10,
+  // in 50 ms slices, at most 1 s), then frame by frame (at least one frame, at most twelve) until the unit runs a run
+  // the firmware started (the run word 1, the unit RUNNING: it ends at the next frame boundary) and the DISPLAY task
+  // waits in its receive (not in a command's vsync wait, K-DISPVSYNC), so that a command sent now runs at once. Until
+  // H-AUDSTART ran before the lens's start (docs/hle-gaps/4.1.md 4.1.37, 4.1.42) the start's step ended on the prompt
+  // in that state, and the sessions acted at once; since then the prompt ends inside the step (the lens's state event
+  // 100 ms after the bring-up), the step ends with the shooting screen's draws still queued for the DISPLAY task (X:
+  // the open taken 106.7 ms later, the run ended on the TFT still open), and an open made with the run armed, not
+  // yet running, met its end 219 ms later, past the open's change (X). With the old order and the wait for the
+  // shooting screen, the first boundary with a run under way found the DISPLAY task in a command's vsync wait (X: at
+  // 3424.914 ms; the open waited behind it, and the run ended 30.7 ms after the open on the TFT still open)
+  const underRun = (s, lab, vsc) => {
+    const to = lab.lab_time() + 1000e6, dt = lab.display_task;
+    while (lab.panels.at(-1)?.[1] !== 10 && lab.lab_time() < to) s.idle_slice(Math.min(to, lab.lab_time() + 50e6));
+    for (let k = 0; k < 12; k++) {
+      s.idle_slice(vsc.nextBoundary(TFT));
+      if (lab.panels.at(-1)?.[1] === 10 && lab.sim.u32(HIST_RUN) === 1 && lab.vsc.hist(TFT).state === 2 && dt?.waiting && !dt.vsync_waiting) return true;
+    }
+    return false;
+  };
   // The lab's DISPLAY cmd 2 OPEN of the EVF with a run on. Since the display switch under camapp 3 is the firmware's
   // own output change (2026-11-11, 4.3.10) LV no longer makes that open (X: the run ends on the open TFT, below);
   // the open is the one the lab's own switch makes (display.mjs open, camapp 1 and 2's SWITCH, where no histogram
@@ -296,7 +316,8 @@ export async function histEvfSession() {
   let pl = null;
   try {
     pl = player({}, 'auto');
-    const { lab, vsc, ch } = tools(pl);
+    const { s, lab, vsc, ch } = tools(pl);
+    if (!underRun(s, lab, vsc)) throw new Error('no run under way on the shooting screen within 1 s and six frames of the start');
     const run = lab.sim.u32(HIST_RUN), o0 = lab.sim.u32(OPENED), t0 = lab.lab_time();
     const { ends, posts, acked } = watchIsr(lab, vsc, ch);
     const runs0 = vsc.ch[TFT].histRuns;
@@ -319,7 +340,8 @@ export async function histEvfSession() {
   pl = null;
   try {
     pl = player({}, 'auto');
-    const { lab, vsc, ch } = tools(pl);
+    const { s, lab, vsc, ch } = tools(pl);
+    if (!underRun(s, lab, vsc)) throw new Error('no run under way on the shooting screen within 1 s and six frames of the start');
     const run = lab.sim.u32(HIST_RUN), o0 = lab.sim.u32(OPENED), e0 = lab.kernel.errors.length, stops = [];
     const { ends, posts, acked } = watchIsr(lab, vsc, ch);
     lab.observe(HIST_STOP, (l) => stops.push(l.lab_time()), 'test: the histogram\'s stop');

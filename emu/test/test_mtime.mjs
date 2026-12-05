@@ -385,8 +385,8 @@ export async function playerTimeUnits() {
 // with no step rest after it (play.mjs replay_wait): under control camapp 3 (E143's default) the session's WAIT
 // before S1's release ended at its frame's boundary through the Player's frame (an idle slice, the DISPLAY task's
 // vsync wait open), and a rest settled the replay on to the next frame, 16,642,058 ns late (X, 2026-12-03; control:
-// the mutant replay-wait-rest keeps the rest, on the log with its waits dropped, where the replay waits to S1's
-// release: late there, on time without the mutant); and that idle slice's run to the boundary, where the frame's event is due, ends one instruction past it as
+// the mutant replay-wait-rest keeps the rest: replay_wait from a frame boundary with that wait open runs past its
+// lab time with it, ends at it without; docs/hle-gaps/4.1.md 4.1.42); and that idle slice's run to the boundary, where the frame's event is due, ends one instruction past it as
 // the replay's run through the event does (display.mjs run_to_event; before, 2 ns late, X). Control: with --time lab
 // the replay is refused before a session starts
 export async function mtimeReplay() {
@@ -436,8 +436,31 @@ export async function mtimeReplay() {
     const lateOf = (x) => (x.doc ? keys(x.doc).map((k, i) => k.lab_ns - (want[i]?.lab_ns ?? NaN)) : []);
     const d = replay(null, null, nowaits), dlate = lateOf(d);
     ok(!d.error && dlate.length === 4 && dlate.some((x) => x > 0), `control: --replay of the log with its waits dropped: inputs late (off by ${JSON.stringify(dlate)} ns) ${d.error ?? ''}`);
-    const r = replay(null, 'replay-wait-rest', nowaits), rlate = lateOf(r);
-    ok(!r.error && rlate.length === 4 && rlate[1] > 0 && dlate[1] === 0, `control: --replay of the log with its waits dropped, with the replay wait's rests (replay-wait-rest): S1's release late (off by ${JSON.stringify(rlate)} ns; ${dlate[1]} ns without the rests) ${r.error ?? ''}`);
+    // control: the replay's wait (play.mjs replay_wait, the Player's --replay wait) where the DISPLAY task's vsync wait
+    // is open, as an idle slice to a frame boundary leaves it (rule (2)): in a session of its own, after 'wait:1500 s1',
+    // frame by frame (at most 90) to such a boundary, replay_wait 1 ms on ends there; at the next one with the mutant
+    // replay-wait-rest's rests it runs past it (the rest settles on to the frame). Until H-AUDSTART ran before the lens's
+    // start (docs/hle-gaps/4.1.md 4.1.37, 4.1.42) this control was the replay of the log with its waits dropped with
+    // the mutant, where the session's WAIT before S1's release had ended at such a boundary (X: 5274.442 ms, the release
+    // 16,642,056 ns late); since then none of the session's four keys has (X: the wait open at 3873.085, 4490.350 and
+    // 5241.205 ms, the keys at 4973.010, 5208.252, 5874.979 and 6158.587; the mutant's replay as on time as without it)
+    const sliceOwn = PlaySession.prototype.idle_slice, rw = [];
+    let ps = null;
+    PlaySession.prototype.idle_slice = function (target) { ps = this; return sliceOwn.call(this, target); };
+    const out2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mtime-replaywait-'));
+    try {
+      const s = await openSession({ model: 'E143', out: out2, say: () => {} });
+      const pre = s.run(['wait:1500', 's1']);
+      for (let k = 0; k < 90 && rw.length < 2 && pre.every((x) => x.ok); k++) {
+        ps.to_boundary();
+        if (!ps.lab.display_task?.vsync_waiting) continue;
+        const to = ps.lab.lab_time() + 1e6, mutant = rw.length ? 'replay-wait-rest' : null;
+        ps.replay_wait(to, mutant);
+        rw.push({ mutant, past: ps.lab.lab_time() - to });
+      }
+      s.close();
+    } catch (e) { rw.push({ error: e.message.slice(0, 300) }); } finally { PlaySession.prototype.idle_slice = sliceOwn; fs.rmSync(out2, { recursive: true, force: true }); }
+    ok(rw.length === 2 && rw[0].past === 0 && rw[1].past > 0, `control: the replay's wait 1 ms on from a frame boundary with the DISPLAY task's vsync wait open ends at its lab time, with the mutant replay-wait-rest's rests past it: ${JSON.stringify(rw)}`);
     const l = replay('lab');
     ok(/ran with --time "machine": refused with --time lab/.test(l.error ?? ''), `control: --replay with --time lab refused: ${l.error}`);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
