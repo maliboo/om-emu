@@ -140,6 +140,10 @@ export function lensUnits() {
 // 0x50129ccc; E147 0x50133bb0, 0x50133bba, 0x50133af1), which the port does not place (no lab literal)
 const RECORD_PTR = 0xA32CAA8C;
 const FOCAL = { E143: [0xA32D4BB0, 0xA32D4BB4, 0xA32D4BB8], E146: [0xA32D4BB0, 0xA32D4BB4, 0xA32D4BB8], E147: [0xA32D3D48, 0xA32D3D4C, 0xA32D3D50] };
+// the two info logs of TAKE's native route (below) by body: the palette set's return after its logger call (E143
+// 0x501dc7a7) and TAKE_FOCUS's DBGINFO's (0x506ea79c); each body's site has E143's instructions around it with the
+// logger's displacement moved (D), and the port does not place them (no lab literal)
+const NATIVE_INFO = { E143: [0x501DC7A7, 0x506EA79C], E146: [0x501E2920, 0x506CEDE7], E147: [0x501EA2C5, 0x506F05C3] };
 const START = ['00 00', 'b0 f2', 'c0 f6', 'c0 f4', 'a0 f5', 'c1 f9', 'c1 02', 'c3 f0', 'c2 f3', 'c1 fe', '81 e4', 'c1 01', 'c1 2f', '60 f0', 'c1 80'];
 
 export async function lensSession() {
@@ -163,7 +167,11 @@ export async function lensSession() {
   ok(JSON.stringify(names.slice(0, START.length)) === JSON.stringify(START), `the lens's start, in the driver's order: ${JSON.stringify(names.slice(0, 16))}`);
   const intc = lab.nk.intc, irq = BOARD.lens.irq;
   ok(intc.level(irq) === 1 << 3 && lab.sim.u32(HANDLER_TABLE + 4 * irq) !== 0, `the lens open attached IRQ ${irq} at level 3: ${intc.level(irq)}`);
-  s.idle_slice(lab.lab_time() + 1500e6);
+  // 1.5 s in the idle player's 50 ms slices (src/lab/player.mjs SLICE_NS): where the start's step ends before the
+  // shooting screen (E146 and E147 under control camapp 3 with CPUs 2 and 3 native, X) S-EXPOSE turns the ring at the
+  // first slice's end that finds the screen (camapp.mjs pump), and the state poll after it reports the step; one slice
+  // of 1.5 s held that to its end, after the poll (docs/hle-gaps/4.1.md 4.1.40)
+  for (const end = lab.lab_time() + 1500e6; lab.lab_time() < end;) s.idle_slice(Math.min(end, lab.lab_time() + 50e6));
   const rec = lab.sim.u32(A(RECORD_PTR)), rd = (o, n) => [...lab.sim.read(rec + o, n)], u16 = (o) => lab.sim.u32(rec + o) & 0xffff;
   const name = String.fromCharCode(...rd(1106, 32)).replace(/\0.*$/, '');
   ok(JSON.stringify(rd(1100, 6)) === JSON.stringify(LENS_1240.id) && name === LENS_1240.name && rd(1138, 1)[0] === LENS_1240.zoom.length && u16(1144) === 12 && u16(1146) === 40,
@@ -190,7 +198,8 @@ export async function lensSession() {
   // (0x3700140c from 0x501dc7a7, line 4171: the record 0xa32dd90a's bytes 1, 1, 1; the stand-in route sets it once);
   // at the lens's start again TAKE_FOCUS (now native) finds its context's +20 at 0, which the detach's call left
   // there from 5888, and logs DBGINFO 0x0f803003 (0x509aef29, through 0x506ea770)
-  const nativeInfo = s.opts.take === 'native' ? [[0x3700140C, 'disasm 0x501dc7a7'], [0x0F803003, 'disasm 0x506ea79c']] : [];
+  const [paletteSet, dbgInfo] = NATIVE_INFO[MODEL].map((a) => `disasm 0x${a.toString(16)}`);
+  const nativeInfo = s.opts.take === 'native' ? [[0x3700140C, paletteSet], [0x0F803003, dbgInfo]] : [];
   const info = (c, w) => nativeInfo.some(([k, at]) => k === c && String(w).includes(at));
   const unexpected = (from) => lab.kernel.errors.slice(from).filter(([c, , , w]) => !EXPECTED_ERRLOG.has(c) && !(from === 0 && bringUp(c)) && !info(c, w)).map(([c, , , w]) => `0x${c.toString(16)} at ${w}`);
   ok(unexpected(0).length === 0, `no error log: ${unexpected(0)}`);

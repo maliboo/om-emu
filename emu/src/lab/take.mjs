@@ -191,11 +191,11 @@
 // own instructions (relay_offsets: +96 / +104 on E146), CA53_POWER_MNG_REQ's id where TAKE_POWER_MANAGER loads it
 // (ca53_queue: 0x1017 on E146), the hot shoe's channel where STB's init stores it (shoe.mjs: 10 on E147). The route
 // needs CPUs 2 and 3 native there (src/lab/play.mjs E143_FAMILY) and runs at the bodies' lever, API_LEVER_SW_2
-import { FirmwareError, where, disasm } from './hle.mjs';
+import { FirmwareError, where, disasm, runtime } from './hle.mjs';
 import { A, ON_LAB_MODEL, fact } from '../fw/model.mjs';
 import { queueIds } from '../fw/facts.mjs';
 import { pack } from '../util/bytes.mjs';
-import { OLYQEWR } from './display.mjs';
+import { OLYQEWR, EXPECTED_ERRLOG } from './display.mjs';
 import { HotShoe } from './shoe.mjs';
 import { CPU2_TASKS } from './cpu2.mjs';
 import { CamFe } from '../dev/camfe.mjs';
@@ -1110,6 +1110,7 @@ export class TakeProbe {
   // H-TAKEFOCUS (from bring_up, after H-TAKEMAIN): the two inits natively, then act_tsk; TAKE_FOCUS waits on its queue
   focus_bring_up() {
     const lab = this.lab, F = FOCUS_E143;
+    if (!this.s.cpu1) this.af_lib_init();
     for (const at of F.inits) lab.call(at, null, null, null, LIMIT);
     if (lab.sim.read(F.ready, 1)[0] !== 1) throw new TakeError(`H-TAKEFOCUS: TAKE_FOCUS's ready byte ${h8(F.ready)} is ${lab.sim.read(F.ready, 1)[0]} after its inits, not 1`);
     const b = lab.sim.read(F.tid, 2), t = b[0] | b[1] << 8, e = lab.nk.entry(t);
@@ -1121,6 +1122,21 @@ export class TakeProbe {
     this.s.settle('H-TAKEFOCUS');
     if ((lab.nk.state(t) & 0xF) !== 4) throw new TakeError(`H-TAKEFOCUS: task ${t} is not waiting after its start (state ${lab.nk.state(t)})`);
     this.log.push(['init', `TAKE_FOCUS task ${t} waiting`]);
+  }
+  // H-TAKEFOCUS's first step: the AF library's init at its boot stage's call (F.af_init), natively on CPU 0, where CPU 1 is not
+  // native (H-CPU1TASKS runs the same call before it starts FCS_IMG_2NDCPU_MAIN, cpu1.mjs CPU1_STARTS), with the
+  // lab's expected logs only (EXPECTED_ERRLOG: its settings reads' 0x1c005002, as under H-CPU1TASKS). Without it
+  // the AF library's info pointer (0xa33d9520, set by its step 0x5099cbd9) stays 0, and TAKE_FOCUS's settings step
+  // (0x508c388f, its call at 0x5099d44e) logs 0x31060016 (0x5082d911) for each command that reaches it
+  af_lib_init() {
+    const lab = this.lab, at = runtime(FOCUS_E143.af_init), c = lab.sim.read(at, 7);
+    if (c[0] !== 0xDD) throw new TakeError(`H-TAKEFOCUS: the AF library's init site ${h8(FOCUS_E143.af_init)} is not a call d32`);
+    const init = disasm((at + (c[1] | c[2] << 8 | c[3] << 16 | c[4] << 24)) >>> 0), e0 = lab.kernel.errors.length;
+    lab.call(init, null, null, [c[5], c[6]], 200000);
+    const logs = lab.kernel.errors.slice(e0).filter(([code]) => !EXPECTED_ERRLOG.has(code)).map(([code, , , w]) => `0x${code.toString(16)} at ${w}`);
+    if (logs.length) throw new TakeError(`H-TAKEFOCUS: the AF library's init ${h8(init)} logged ${logs.join(', ')}`);
+    this.af_init_ran = h8(init);
+    this.log.push(['init', `the AF library's init ${h8(init)} (the call at ${h8(FOCUS_E143.af_init)}) on CPU 0`]);
   }
   // S-FCSRESULT (the native route; FCS_RESULT's comment): after the step in which TAKE_FOCUS took RELEASE_READY_START,
   // where it left its result and end relays armed (the context's +108 / +116), the AF result's publish (S-AFRESULT's)
@@ -1310,10 +1326,11 @@ const TAKE_MOV_E143 = { init: A(0x506E41FE), tid: A(0x60042E06), entry: A(0x506E
 //               module's (0x509a0e37, the boot stage 0x501e94a5 at 0x501e9541: its context, the ready byte set to 1,
 //               0x509a0eb5), then TAKE_FOCUS (task 104, 0x68) started with
 //               act_tsk as that stage starts it (0x501e964f); it waits on its queue 0x5d (0x506ea9a8, timeout -1).
-//               The AF library's own init (0x508bede6, the same stage at 0x501e9533) is not run (H-FCSAF runs three
-//               of its steps for MDET; docs/om1-subject-spec.md 5.7). TAKE_FOCUS's queue leaves S-TAKEREQ: its
-//               commands run natively and it replies itself ({u16 status 0, token, parameter} to word 0, 0x506ea985,
-//               after every command, 0x509a13dc..0x509a13e7). With the ready byte 1 TAKE_FOCUS's request API
+//               The AF library's own init (0x508bede6, the same stage's call at 0x501e9533) runs before them on CPU
+//               0 where CPU 1 is not native (af_lib_init; with CPU 1 native H-CPU1TASKS runs it, cpu1.mjs; 4.1.40;
+//               H-FCSAF runs three of its steps for MDET, docs/om1-subject-spec.md 5.7). TAKE_FOCUS's queue leaves
+//               S-TAKEREQ: its commands run natively and it replies itself ({u16 status 0, token, parameter} to word
+//               0, 0x506ea985, after every command, 0x509a13dc..0x509a13e7). With the ready byte 1 TAKE_FOCUS's request API
 //               (0x506eab1f) sends every command but 0x601 synchronously through the kernel (0x506ea9cc; 0x601 it runs
 //               in the caller's task, 0x506eabd7), where with the byte 0 it posts commands 0 and 0x700 with no reply
 //               queue and logs any other before it sends it synchronously all the same (0x506eab3a..0x506eab75)
@@ -1328,6 +1345,7 @@ const FOCUS_E143 = {
   received: A(0x509A0EF5),       // its receive's (0x506ea9a8 at 0x509a0eee) return: the 16-byte message at sp + 4
   reply: A(0x506EA9A5),          // its reply's (0x506ea985) OlyQeWr return
   inits: [A(0x506EA9D7), A(0x509A0E37)],
+  af_init: A(0x501E9533),        // the AF library's init call 0x508bede6, in the stage just before 0x509a0e37's (0x501e9541)
   ready: A(0xA33D955C),          // the ready byte (0x506ea9d7 clears it, 0x509a0e37 sets it, 0x509a0eb5)
   ksync_post: A(0x5002E411),     // the kernel's synchronous send's own OlyQeWr return (its post of the message)
 };
