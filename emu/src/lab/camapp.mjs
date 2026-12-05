@@ -268,9 +268,10 @@ import { FACTS } from '../fw/ports.mjs';
 // src/fw/facts.mjs brokerInit)
 // The control camapp a session runs when none is asked for (play's --camapp auto, the Player's camapp absent or 'auto'):
 // 3 on E143 since 2026-12-03 (docs/hle-gaps/4.3.md 4.3.30), with S-TAKEPIC (the Player's take_reply, on by default),
-// so S-RELSEQ is retired on the default path (4.1.21); 1 on every other body (E146 and E147 run camapp 3 when asked,
-// the rest are not followed under it). camapp 1 stays selectable for comparison (--camapp 1, control camapp 1).
-export const CAMAPP_DEFAULT = ON_LAB_MODEL ? 3 : 1;
+// so S-RELSEQ is retired on the default path (4.1.21), and on E146 and E147 since 2026-12-05 (4.1.41, with their CPUs
+// 2 and 3 native); 1 on every other body (they are not followed under it). camapp 1 stays selectable for comparison
+// (--camapp 1, control camapp 1).
+export const CAMAPP_DEFAULT = ['E143', 'E146', 'E147'].includes(MODEL) ? 3 : 1;
 // the camapp number of a session option or a control's value: absent, null or 'auto' -> CAMAPP_DEFAULT
 export const camappOf = (v) => (v === undefined || v === null || v === 'auto' ? CAMAPP_DEFAULT : Number(v));
 

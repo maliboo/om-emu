@@ -1323,16 +1323,16 @@ export class PlaySession extends N.NavSession {
     const rotate = opts.rotate ?? 'auto';
     if (!['off', 'on', 'auto'].includes(rotate)) throw new ValueError(`rotate ${show(rotate)}: off, on or auto`);
     if (rotate === 'on' && !MODEL_INFO.acc?.rotate) throw new ValueError(`--rotate on: ${MODEL} has no PER_ROTATE in the lab (src/fw/models.mjs acc.rotate)`);
-    // CPU 2 natively (--cpu2 auto|stand-in|native; native E143's default, opt-in on E146 and E147 since 2026-12-05 for
-    // TAKE's native route, docs/hle-gaps/4.1.md 4.1.34; src/lab/cpu2.mjs, src/core/cores.mjs): the machine gets
-    // a second core; auto (the default) is native on E143 and stand-in elsewhere. The data-cache model (--strict cache,
+    // CPU 2 natively (--cpu2 auto|stand-in|native; native E143's default, and E146's and E147's since 2026-12-05,
+    // docs/hle-gaps/4.1.md 4.1.34, 4.1.41; src/lab/cpu2.mjs, src/core/cores.mjs): the machine gets a second core; auto
+    // (the default) is native on E143_FAMILY and stand-in elsewhere. The data-cache model (--strict cache,
     // src/lab/strict.mjs) is CPU 0's alone, so under it auto is stand-in on E143 as well (cpu2_note says so); native
     // asked for in so many words stays an error (src/lab/sim.mjs)
     const cpu2 = opts.cpu2 ?? 'auto';
     if (!['auto', 'stand-in', 'native'].includes(cpu2)) throw new ValueError(`cpu2 ${show(cpu2)}: auto, stand-in or native`);
     if (cpu2 === 'native' && !E143_FAMILY.includes(MODEL)) throw new ValueError(`--cpu2 native: ${MODEL}'s CPU 2 addresses are not read (E143, E146 and E147 only, src/lab/cpu2.mjs)`);
     const strictCacheOn = !!env.strict?.cacheOpts || env.strict === 'cache';
-    const cpu2Native = cpu2 === 'native' || (cpu2 === 'auto' && ON_LAB_MODEL && !strictCacheOn);
+    const cpu2Native = cpu2 === 'native' || (cpu2 === 'auto' && E143_FAMILY.includes(MODEL) && !strictCacheOn);
     // the audio hardware (--audio on, a body with src/fw/models.mjs audio: E143, E146, E147; src/lab/audiohw.mjs): the
     // machine gets the audio port and the SCA page (src/dev/audio.mjs), the bring-up the sound IC on PER_SIO
     // (S-WM8946), S-AUDCPU2 and H-AUDSTART, and the sound area S-SOUNDRES's lab-made sounds where the host gives none.
@@ -1346,15 +1346,15 @@ export class PlaySession extends N.NavSession {
     if (audio === 'on' && !MODEL_INFO.audio) throw new ValueError(`--audio on: ${MODEL} has no audio hardware in the lab (src/fw/models.mjs audio)`);
     const audioOn = audio === 'on' || (audio === 'auto' && !!MODEL_INFO.audio && (ON_LAB_MODEL || cpu2Native));
     if (audioOn) env = { ...env, machine: { ...(env.machine ?? {}), audio: true } };
-    // CPU 3 natively (--cpu3 auto|stand-in|native; native E143's default, opt-in on E146 and E147 for TAKE's native
-    // route; src/lab/cpu3.mjs, docs/hle-gaps/4.6.md 4.6.13, 4.6.15):
+    // CPU 3 natively (--cpu3 auto|stand-in|native; native E143's default, and E146's and E147's since 2026-12-05,
+    // 4.1.41; src/lab/cpu3.mjs, docs/hle-gaps/4.6.md 4.6.13, 4.6.15):
     // a third core beside CPU 2's, which it needs native; auto (the default since 2026-12-02) is native where CPU 2 is
-    // native on E143 and stand-in otherwise
+    // native on E143_FAMILY and stand-in otherwise
     const cpu3 = opts.cpu3 ?? 'auto';
     if (!['auto', 'stand-in', 'native'].includes(cpu3)) throw new ValueError(`cpu3 ${show(cpu3)}: auto, stand-in or native`);
     if (cpu3 === 'native' && !E143_FAMILY.includes(MODEL)) throw new ValueError(`--cpu3 native: ${MODEL}'s CPU 3 addresses are not read (E143, E146 and E147 only, src/lab/cpu3.mjs)`);
     if (cpu3 === 'native' && !cpu2Native) throw new ValueError('--cpu3 native: needs CPU 2 native (--cpu2 auto or native, not under --strict cache)');
-    const cpu3Native = cpu3 === 'native' || (cpu3 === 'auto' && ON_LAB_MODEL && cpu2Native);
+    const cpu3Native = cpu3 === 'native' || (cpu3 === 'auto' && E143_FAMILY.includes(MODEL) && cpu2Native);
     // CPU 1 natively (--cpu1 auto|stand-in|native, E143 only; src/lab/cpu1.mjs, docs/hle-gaps/4.6.md 4.6.16,
     // 4.6.17): a further core beside CPU 2's (and CPU 3's), which it needs native; auto (the default since 2026-12-02)
     // is native where CPU 2 is native on E143 and stand-in otherwise
@@ -1418,7 +1418,7 @@ export class PlaySession extends N.NavSession {
     super(env, k);
     this.opts = opts;
     this.native_boot_through = nativeBootThrough;
-    this.cpu2_note = cpu2 === 'auto' && ON_LAB_MODEL && strictCacheOn ? 'cpu2: stand-in (--cpu2 auto under --strict cache: the data-cache model is CPU 0\'s)' : null;
+    this.cpu2_note = cpu2 === 'auto' && E143_FAMILY.includes(MODEL) && strictCacheOn ? 'cpu2: stand-in (--cpu2 auto under --strict cache: the data-cache model is CPU 0\'s)' : null;
     // S-CAMAPP: the application's own work in a step (a mode change reloads its settings) is ten times the GUI's budget
     this.settle_hooks = 10 * N.STEP_HOOKS;
     this.tables = Tables.of(env.rom);
