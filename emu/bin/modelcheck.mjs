@@ -79,8 +79,8 @@ const noPort = args.includes('--no-port') || OVERLAY !== null;
 // it has no port step here and no `checked` flag, and the default set leaves it out. Its sessions are checked by
 // golden and bin/test.mjs (the play path's INFO in test/test_playinfo.mjs, test/test_hist.mjs histInfoSession and
 // test/test_camapp.mjs playNativeSession, the menu and the card in their own tests). Named, it runs the path like any
-// body, its port step skipped, with its known refusals held strictly (FRAME_XFAIL, MENU_EVF_XFAIL;
-// docs/hle-gaps/4.2.md 4.2.9)
+// body, its port step skipped, with its known refusals held strictly (FRAME_XFAIL; docs/hle-gaps/4.2.md 4.2.9; its
+// MENU_EVF_XFAIL entry is gone since its default is camapp 3, docs/hle-gaps/4.1.md 4.1.43)
 const REFERENCE = 'E143';
 const models = (want.length ? want : Object.keys(MODELS).filter((k) => k !== REFERENCE && MODELS[k].checked))
   .filter((k) => fs.existsSync(path.join(REPO, romPath(MODELS[k]))));
@@ -100,19 +100,20 @@ const SCP = {
   E148: ['SS_MENU_LV/ID_ST_MENU_DTL_SCP', 'SS_MENU_LV/ID_ST_DIRECT_PICTUREMODE_ART', 'SS_MENU/ID_ST_MENU', 'SS_COMMON/ID_ST_CA_REQ_DISP'],
 };
 // the bodies whose menu is known not to run on the EVF: model -> [what the step's error must hold, the reason], held
-// strictly as PROBE_XFAIL. E143, E146 and E147: the menu's composite has the EVF's dimmed planes, PLANC 0xb2, which
-// E143's compositor refuses (as for playback above): OSD1-3 at level 89 from OlyHfwOpeBGrCtl's DISPLAY cmd 30 mode 2,
-// the firmware's own dim (E143 does the same after an EVF start; X on E143 named, 4.2.9), whose blend is not known
-// (docs/om1-vsc-spec.md section 9 item 12). Level 89 is the EVF level table's entry 9, so camapp 3's opt-in A-EVFLEVEL-1
-// draws it (docs/hle-gaps/4.3.md 4.3.29); these runs are camapp 1's, where the evidence rule refuses it. E122 and E120
-// were in it until the kind-3 VSC's line compare
-// (docs/model-survey.md finding 70): before, their press at MENU on the EVF ran to the hook-stop limit
-const PLANC_B2 = [/^error: composite NONE: \["PLANC_UNOBSERVED .* value 0x000000b2/, 'the menu\'s EVF composite has OSD1-3 at PLANC 0xb2 (level 89, DISPLAY cmd 30\'s dim), whose blend E143\'s compositor does not model'];
-const MENU_EVF_XFAIL = {
-  E143: PLANC_B2, E146: PLANC_B2, E147: PLANC_B2,
-};
+// strictly as PROBE_XFAIL. None now. E143, E146 and E147 were in it while their runs were control camapp 1's: the
+// menu's composite has the EVF's dimmed planes, OSD1-3 at PLANC 0xb2 (level 89 from OlyHfwOpeBGrCtl's DISPLAY cmd 30
+// mode 2, the firmware's own dim), whose blend is not known (docs/om1-vsc-spec.md section 9 item 12), so the evidence
+// rule refused it (PLANC_UNOBSERVED). Their defaults are control camapp 3 (E143's since 4.3.30, E146's and E147's
+// since 4.1.41), under which the opt-in A-EVFLEVEL-1 is on for the EVF and draws level 89, the EVF level table's entry
+// 9 (docs/hle-gaps/4.3.md 4.3.29). The dim is still written at the same step (X: OSD1-3 PLANC 0xca, level 101, before
+// MENU, 0xb2 from MENU on, on the camapp 1 and camapp 3 runs alike; under camapp 3 each of those composites counted as
+// A-EVFLEVEL-1's), so the menu's EVF passes on that assumption, not on a blend read (docs/hle-gaps/4.1.md 4.1.43).
+// E122 and E120 were in it until the kind-3 VSC's line compare (docs/model-survey.md finding 70): before, their press
+// at MENU on the EVF ran to the hook-stop limit
+const MENU_EVF_XFAIL = {};
 // the bodies whose composite is known to be refused from a step of the path on: model -> {device: {from, the first
-// step's key; kind, the error's kind; range [lo, hi], the VSC offsets every error of the refusal must lie in; why}},
+// step's key; kind, the error's kind; range [lo, hi], the VSC offsets every error of the refusal must lie in; reason,
+// where given, the harness guard's reason every error must carry (src/lab/display.mjs IMG_EDGE_REASONS); why}},
 // held strictly as PROBE_XFAIL: from that step on each frame must be refused with errors of that kind in that range
 // alone (a frame drawn, or refused for another register, fails the run). Those steps' GUI states and card counts are
 // checked as on any body, the menu's steps by their states (open: another state than the shooting screen's; move:
@@ -120,10 +121,23 @@ const MENU_EVF_XFAIL = {
 // writes the highlight unit's window HIAREA1-3 (0x48c..0x494; 0x501e1c14, 0x501e1c47, 0x501e1c51, D), which the
 // reference's compositor refuses as A13's never-written class; the window stays written, so every frame after it is
 // refused too (X: 0x00620384, 0x00080258, 0x00000008 on the TFT). The ported bodies leave the block unapplied (A21,
-// src/fw/models.mjs VSC_UNAPPLIED, I); E143 does not take that assumption (docs/hle-gaps/4.2.md 4.2.7, 4.2.9)
+// src/fw/models.mjs VSC_UNAPPLIED, I); E143 does not take that assumption (docs/hle-gaps/4.2.md 4.2.7, 4.2.9).
+// E146 and E147 (their default, control camapp 3 with the play module native): INFO's detail view asks the image
+// library for a 474 x 316 decode of the 1620 x 1080 picture, whose ratios (3504, 3507) take the pipeline block's
+// pre-reduction, a unit the lab does not model, so S-PLAYDEC answers the request and writes no pixel
+// (src/lab/playmod.mjs). DISPLAY cmd 5 then latches the TFT's IMG1 on that destination, the through image's second
+// bank 0x9a43e000, which no decode wrote, and the harness guard refuses the plane (IMG_EDGE_UNKNOWN at IMG1's 0x4f0,
+// reason 1). IMG1 stays latched there after PLAY back to shooting and through the menu (X: DMASADR 0x09a43e00 at each
+// of those steps, and no attach or decode recorded for that bank). E143 latches the same (X) but its
+// composite is refused first by HIAREA above, and the guard runs only on a composite the VSC model drew
+// (display.mjs _compose). Under control camapp 1 S-PLAYVIEW draws the views without IMG1 (X: DMASADR never written)
+// (docs/hle-gaps/4.1.md 4.1.43)
+const PLAYDEC_EDGE = { tft: { from: 'info', kind: 'IMG_EDGE_UNKNOWN', range: [0x4f0, 0x4f0], reason: 1,
+  why: 'INFO\'s detail view decode takes the pipeline block\'s pre-reduction, which S-PLAYDEC stands in for without a pixel; IMG1 is latched on that destination from then on, which no decode wrote' } };
 const FRAME_XFAIL = {
   E143: { tft: { from: 'info', kind: 'FEATURE_UNOBSERVED', range: [0x48c, 0x494],
     why: 'INFO\'s detail view writes HIAREA1-3 (the highlight unit\'s window), A13\'s never-written class on the reference\'s compositor; the window stays written after it' } },
+  E146: PLAYDEC_EDGE, E147: PLAYDEC_EDGE,
 };
 const PROBE_NS = 1200e6, PROBE_SHOTS = 777, WINDOW = 6, WINDOW_NS = 300e6;
 // the remaining-shots query (E143's, src/lab/camapp.mjs SHOTS_QUERY; the child places it through A())
@@ -149,8 +163,11 @@ const REDRAW_MAX = 8, PROBE_REDRAW = { E118: 'info', E120: 'info', E122: 'info' 
 // playback (the plane's level 0xb2 drawn as full, docs/om1-vsc-spec.md section 12; X: PLAY, INFO and PLAY on the
 // three); E120's and E122's ran into their display task's 40 ms poll until the VSC raised its line compare
 // (docs/model-survey.md finding 70). The E144 family's EVF (E148, E144, E139, E134, E137, E140, E125, E130) runs it
-// too (X, 2026-11-19: PLAY, INFO and PLAY on each, their composites clean). E146 and E147 are not in it: their EVF
-// playback writes PLANC 0xb2, which the VSC model does not draw (PLANC_UNOBSERVED, as their EVF menu, MENU_EVF_XFAIL)
+// too (X, 2026-11-19: PLAY, INFO and PLAY on each, their composites clean). E143, E146 and E147 are not in it: under
+// control camapp 1 their EVF playback wrote PLANC 0xb2, which the VSC model does not draw (PLANC_UNOBSERVED); under
+// their default camapp 3 (X, 2026-12-05) E143's and E146's EVF PLAY stops at the pipeline block (the EVF view's
+// decode sets unit masks 0x00080201, which src/dev/imgpipe.mjs does not model) and E147's EVF PLAY composite is
+// refused by the IMG edge guard on channel 1 (reason 1); why E147's differs is ? (docs/hle-gaps/4.1.md 4.1.43)
 const EVF_PLAY = new Set(['E118', 'E120', 'E122', 'E148', 'E144', 'E139', 'E134', 'E137', 'E140', 'E125', 'E130']);
 // the bodies known to stop with an SDXC card (--card-size above 32 GiB), on the TFT and the EVF: model -> [what their
 // child's output must hold, the reason]. Strictly, as PROBE_XFAIL: a body that runs the path, or stops elsewhere, fails
@@ -207,7 +224,8 @@ const pl = new Player({ ...PLAYER_PARSER, no_browser: true, idle: 'off', a15: 'o
 pl.open_session();
 const s = pl.session, lab = s.lab, out = [];
 // a step's record: [key, GUI state, its name, card images, the frame's size (or its error), its digest, its distinct
-// values, a refused composite's errors as [kind, VSC offset] (the whole list, which the frame's text cuts; FRAME_XFAIL)]
+// values, a refused composite's errors as [kind, VSC offset, the harness guard's reason or null] (the whole list, which
+// the frame's text cuts; FRAME_XFAIL)]
 const rec = (k) => {
   let frame = null, digest = null, values = 0, errs = null;
   try {
@@ -216,7 +234,7 @@ const rec = (k) => {
     values = new Set(new Uint32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + 4 * w * h))).size;
   } catch (e) {
     frame = 'error: ' + e.message.split('\\n')[0].slice(0, 120);
-    errs = [...e.message.matchAll(/"([A-Z_]+) pc 0x[0-9a-f]+ ch \\d+ off 0x([0-9a-f]+) /g)].map((m) => [m[1], parseInt(m[2], 16)]);
+    errs = [...e.message.matchAll(/"([A-Z_]+) (?:pc 0x[0-9a-f]+|\\(harness\\)) ch \\d+ off 0x([0-9a-f]+) (?:reason (\\d+))?/g)].map((m) => [m[1], parseInt(m[2], 16), m[3] === undefined ? null : +m[3]]);
   }
   out.push([k, lab.state(), lab.state_names.get(lab.state()) ?? '?', s.camapp.status().card_images, frame, digest, values, errs]);
 };
@@ -311,8 +329,8 @@ for (const m of models) {
     const p = spawnSync(process.execPath, ['--max-old-space-size=10240', path.join(REPO, 'emu/bin/port.mjs'), m], { encoding: 'utf8' });
     if (p.status !== 0) { console.log(`${m}: port failed: ${p.stderr.slice(-400)}`); bad++; continue; }
   }
-  // the EVF runs the path up to S2, but on EVF_PLAY's bodies: elsewhere playback on the EVF navigates, but its
-  // composite uses a PLANC (0xb2) and the highlight block the VSC model has not observed (open, on E143, E146, E147)
+  // the EVF runs the path up to S2, but on EVF_PLAY's bodies: elsewhere playback on the EVF is refused or stops (on
+  // E143, E146 and E147, EVF_PLAY's comment above)
   for (const device of MODELS[m].panels?.evf === null ? ['tft'] : ['tft', 'evf']) {
   const prompt = START_PROMPT[m], answer = prompt ? (prompt.keys ?? [prompt.key]).map((k, i, ks) => [k, i === ks.length - 1 ? prompt.after : null, 0]) : [];
   const full = [PATH[0], ...answer, ...PATH.slice(1)];
@@ -335,7 +353,7 @@ for (const m of models) {
   // FRAME_XFAIL: from its step on, each frame must be refused with its kind of error in its range alone
   const fx = FRAME_XFAIL[m]?.[device], fromAt = fx ? path_.findIndex((p) => p[0] === fx.from) : -1;
   const held = (i) => fromAt >= 0 && i >= fromAt;
-  const expected = (errs) => Array.isArray(errs) && errs.length > 0 && errs.every(([kind, off]) => kind === fx.kind && off >= fx.range[0] && off <= fx.range[1]);
+  const expected = (errs) => Array.isArray(errs) && errs.length > 0 && errs.every(([kind, off, reason]) => kind === fx.kind && off >= fx.range[0] && off <= fx.range[1] && (fx.reason === undefined || reason === fx.reason));
   const drawn = (k, frame) => `${k}: frame ${frame} drawn, expected refused from ${fx.from.toUpperCase()} on (${fx.why}); update FRAME_XFAIL`;
   let xfailed = 0;
   if (fx && fromAt < 0) problems.push(`FRAME_XFAIL: no step ${fx.from} on the ${device}'s path`);
